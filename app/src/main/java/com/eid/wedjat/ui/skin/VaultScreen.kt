@@ -248,7 +248,7 @@ private fun EntryRow(
             fontSize = 12.sp,
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .a11yTap(onClick = onDelete, label = LocalA11yStrings.current.get(A11yKey.VAULT_DELETE, label))
+                .a11yTap(onClick = onDelete)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         )
     }
