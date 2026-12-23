@@ -11,6 +11,26 @@ val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
 }
 
+/**
+ * A release APK without a signature is not a release. If the keystore file is
+ * missing, fail loudly instead of producing an unsigned APK that looks fine.
+ */
+val releaseSigningReady: () -> Boolean = {
+    val store = keystoreProps.getProperty("storeFile")
+    keystoreProps.isNotEmpty() && !store.isNullOrBlank() && rootProject.file(store).exists()
+}
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any {
+        it.name == "assembleRelease" || it.name == "bundleRelease" || it.name == "packageRelease"
+    }
+    if (wantsRelease && !releaseSigningReady()) {
+        throw GradleException(
+            "Release build needs keys/keystore.properties and the keystore file it points at. " +
+                "Refusing to produce an unsigned release APK.",
+        )
+    }
+}
+
 android {
     namespace = "com.eid.wedjat"
     compileSdk = 37
@@ -20,8 +40,8 @@ android {
         applicationId = "com.eid.wedjat"
         minSdk = 31
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.3"
+        versionCode = 5
+        versionName = "0.4.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -81,4 +101,7 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.coroutines.android)
     implementation(libs.mlkit.translate)
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
