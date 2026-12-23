@@ -31,7 +31,7 @@ of the browser, not an add-on you install later.
 - **تقرير أسبوعي:** إعلانات ومتتبعات وميجا موفّرة (تقدير) وأكتر المواقع.
 
 **التبويبات**
-- **بلا سقف:** ٢٠ تبويب في القائمة، ٤ جلسات Gecko حيّة بس، والباقي بيتحفظ
+- **بلا سقف:** القائمة بتاخد كل التابات، ٤ جلسات Gecko حيّة بس، والباقي بيتحفظ
   (لينك + عنوان + سكرول + مجموعة + تثبيت) ويرجع زي ما كان.
 - مجموعات، تثبيت، بحث في التبويبات، استرجاع بعد قفل التطبيق، وإعادة فتح آخر
   ٢٥ تبويب مقفول.
@@ -138,7 +138,7 @@ export ANDROID_HOME=<android-sdk with platform 37.2 + build-tools 36>
 - **A weekly report:** ads, trackers, estimated MB saved, and the top sites.
 
 **Tabs**
-- **No cap:** 20 tabs in the list, 4 live Gecko sessions, the rest saved (URL,
+- **No cap:** every tab lives in the list, 4 live Gecko sessions, the rest saved (URL,
   title, scroll, group, pin) and restored exactly where they were.
 - Groups, pinning, tab search, restore after the app is killed, and reopening the
   last 25 closed tabs.
