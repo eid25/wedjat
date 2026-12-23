@@ -12,10 +12,10 @@ navigation bar and a display cutout that we set.
 
 ## Run
 
-The repo has no Gradle wrapper. Either add one once, or call the installed Gradle:
+The repo ships a Gradle wrapper (9.9.4), so `./gradlew` works from a clean checkout.
+The harness lives on the `test/screenshots` branch; it is not on `release-0.5.0`.
 
 ```
-gradle wrapper --gradle-version 9.9.4        # optional, one time
 export JAVA_HOME=<jdk17>
 export ANDROID_HOME=<android-sdk with platform 37.2 + build-tools 36>
 ./gradlew testDebugUnitTest --tests 'com.eid.wedjat.screenshots.*'

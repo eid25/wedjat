@@ -89,14 +89,15 @@ tests use; they follow the same contract as the SQLite ones in
 ## Build
 
 ```
-export JAVA_HOME=/workspace/toolchain/jdk17
-export ANDROID_HOME=/tmp/asdk
-/workspace/toolchain/gradle-9.9.4/bin/gradle --no-daemon assembleRelease
+export JAVA_HOME=<jdk17>
+export ANDROID_HOME=<android-sdk with platform 37.2 + build-tools 36>
+./gradlew :app:assembleRelease
 ```
 
 Toolchain: AGP 9.5.3 (Kotlin built in, do NOT add the kotlin.android plugin),
-Gradle 9.9.4, compileSdk 37 + minor 2, minSdk 31, targetSdk 35,
-GeckoView 162.0.20261218144139 (arm64-v8a only).
+Gradle 9.9.4 (the wrapper is in the repo), compileSdk 37 + minor 2, minSdk 31,
+targetSdk 35, GeckoView 162.0.20261218144139 (arm64-v8a only).
+Signing, the emulator ABI and the test commands: `docs/build-and-test.md`.
 
 ## Release checklist (every version, no exceptions)
 

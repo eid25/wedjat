@@ -23,4 +23,4 @@ The slot is supplied by `MainActivity` and implemented by `engine/EngineSurface.
 
 ## Where the engine lives
 
-`engine/` owns Gecko: `EngineProvider` (one `GeckoRuntime`), `SessionFactory`, `TabManager` (sessions owned by the Application, max 6 tabs, background sessions closed on trim), `ExtensionInstaller` (built-in uBlock Origin), `AdBlockCounter` (badge to per-tab number), `NavigationPolicy`, `EngineSurface`.
+`engine/` owns Gecko: `EngineProvider` (one `GeckoRuntime`), `SessionFactory`, `TabManager` (sessions owned by the Application, 4 live sessions, background sessions closed on trim), `ExtensionManager` (built-in uBlock Origin plus user installs), `AdBlockCounter` (badge to per-tab number), `NavigationPolicy`, `EngineSurface`.
