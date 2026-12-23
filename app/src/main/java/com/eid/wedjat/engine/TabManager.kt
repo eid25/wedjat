@@ -301,7 +301,8 @@ class TabManager(
         if (session != null && sessions.crossesContainer(before, url)) {
             // Containers on: another site is another cookie jar, so the tab gets a
             // session in that site's own jar instead of carrying the old one along.
-            dropSession(tabId)
+            // Navigating is not closing: the old site keeps its login.
+            dropSession(tabId, clearCookies = false)
             openSession(tabId, url, relaxed = false)
             update(tabId) { it.copy(url = url) }
             return
