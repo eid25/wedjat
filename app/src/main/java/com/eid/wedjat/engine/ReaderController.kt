@@ -21,8 +21,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
 
-enum class ReaderTheme { PAPER, SEPIA, DARK }
-
 data class ReaderUi(
     val visible: Boolean = false,
     val loading: Boolean = false,
@@ -65,7 +63,12 @@ class ReaderController(
     private val scope: CoroutineScope,
 ) {
 
-    private val _state = MutableStateFlow(ReaderUi())
+    /** Font size and theme are the reader's two habits; they survive a restart. */
+    private val displayStore = ReaderSettingsStore(context)
+
+    private val _state = MutableStateFlow(
+        displayStore.load().let { saved -> ReaderUi(fontScale = saved.fontScale, theme = saved.theme) },
+    )
     val state: StateFlow<ReaderUi> = _state.asStateFlow()
 
     private var tts: TextToSpeech? = null
@@ -115,18 +118,24 @@ class ReaderController(
         _state.update { it.copy(visible = false, loading = false) }
     }
 
-    fun setFontScale(scale: Float) = _state.update { it.copy(fontScale = scale.coerceIn(0.75f, 2.2f)) }
+    fun setFontScale(scale: Float) {
+        val next = ReaderDisplay(ReaderDisplay.clamp(scale), _state.value.theme)
+        displayStore.save(next)
+        _state.update { it.copy(fontScale = next.fontScale) }
+    }
 
-    fun setTheme(theme: ReaderTheme) = _state.update { it.copy(theme = theme) }
+    fun setTheme(theme: ReaderTheme) {
+        displayStore.save(ReaderDisplay(_state.value.fontScale, theme))
+        _state.update { it.copy(theme = theme) }
+    }
 
-    fun cycleTheme() = _state.update {
-        it.copy(
-            theme = when (it.theme) {
-                ReaderTheme.PAPER -> ReaderTheme.SEPIA
-                ReaderTheme.SEPIA -> ReaderTheme.DARK
-                ReaderTheme.DARK -> ReaderTheme.PAPER
-            },
-        )
+    fun cycleTheme() {
+        val next = when (_state.value.theme) {
+            ReaderTheme.PAPER -> ReaderTheme.SEPIA
+            ReaderTheme.SEPIA -> ReaderTheme.DARK
+            ReaderTheme.DARK -> ReaderTheme.PAPER
+        }
+        setTheme(next)
     }
 
     fun toggleWideTables() = _state.update { it.copy(wideTables = !it.wideTables) }

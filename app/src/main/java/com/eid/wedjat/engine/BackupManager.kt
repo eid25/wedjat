@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Base64
 import android.util.Log
+import com.eid.wedjat.core.PrefsFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -44,18 +45,14 @@ object BackupManager {
     private const val FILE_BUDGET = 40L * 1024 * 1024
     const val MIN_PASSWORD = 12
 
-    /** Every preference file the browser writes, so a restore brings the whole app back. */
-    private val PREFS = listOf(
-        "wedjat_settings",
-        "wedjat_bookmarks",
-        "wedjat_capsule",
-        "wedjat_engines",
-        "wedjat_ext_sites",
-        "wedjat_lang",
-        "wedjat_permissions",
-        "wedjat_shortcuts",
-        "wedjat_tabs",
-    )
+    /**
+     * Every preference file the browser writes, so a restore brings the whole app back.
+     *
+     * The names live in [PrefsFiles], next to the stores they name: adding a store
+     * there is what puts it in a backup, and `PrefsFilesTest` fails when one the app
+     * writes is missing.
+     */
+    private val PREFS = PrefsFiles.BACKED_UP
 
     /** Engine databases worth carrying. Cookies are the session logins; places is history. */
     private val ENGINE_DBS = listOf("cookies.sqlite" to true, "places.sqlite" to false)
