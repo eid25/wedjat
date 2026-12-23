@@ -61,6 +61,7 @@ internal fun VaultScreen(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
+    var confirmExport by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -120,10 +121,36 @@ internal fun VaultScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SmallPill(if (en) "Add" else "أضف", palette) { adding = !adding }
-                SmallPill(if (en) "Export" else "صدّر", palette) { actions.vaultExport() }
+                SmallPill(if (en) "Export" else "صدّر", palette) { confirmExport = true }
                 SmallPill(if (en) "Import" else "استورد", palette) { actions.vaultImport() }
             }
             Spacer(Modifier.height(10.dp))
+
+            // The warning comes before the file picker opens, not after the file is
+            // already written: at that point the export has already happened.
+            if (confirmExport) {
+                Note(
+                    if (en) {
+                        "The export file holds your passwords as readable text. Anyone who " +
+                            "gets the file can read them. Save it somewhere safe and delete it " +
+                            "when you're done."
+                    } else {
+                        "ملف التصدير فيه باسورداتك كنص مقروء. أي حد يوصل للملف يقدر يقراها. " +
+                            "احفظه في مكان آمن وامسحه بعد ما تخلص."
+                    },
+                    palette,
+                    0xFFD9534F.toInt(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SmallPill(if (en) "Choose file…" else "اختار الملف…", palette) {
+                        confirmExport = false
+                        actions.vaultExport()
+                    }
+                    SmallPill(if (en) "Cancel" else "إلغاء", palette) { confirmExport = false }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
 
             if (adding) {
                 Field(title, if (en) "Site name" else "اسم الموقع", palette) { title = it }

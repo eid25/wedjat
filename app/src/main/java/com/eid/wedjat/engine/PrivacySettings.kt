@@ -73,7 +73,13 @@ class PrivacySettings private constructor(context: Context) {
     private val _cookieIsolation = MutableStateFlow(prefs.getBoolean(K_COOKIE_ISOLATION, true))
     val cookieIsolation: StateFlow<Boolean> = _cookieIsolation.asStateFlow()
 
-    private val _clearCookiesOnClose = MutableStateFlow(prefs.getBoolean(K_CLEAR_ON_CLOSE, true))
+    // One source for "clear cookies on close": the settings screen writes it here,
+    // and the tab manager reads the same pref. Two switches with two defaults was
+    // a promise the code did not keep.
+    private val closePrefs =
+        context.applicationContext.getSharedPreferences("wedjat_settings", Context.MODE_PRIVATE)
+    private val _clearCookiesOnClose =
+        MutableStateFlow(closePrefs.getBoolean("clear_on_close", false))
     val clearCookiesOnClose: StateFlow<Boolean> = _clearCookiesOnClose.asStateFlow()
 
     private val _denySiteNotifications = MutableStateFlow(prefs.getBoolean(K_DENY_NOTIF, true))
@@ -131,8 +137,10 @@ class PrivacySettings private constructor(context: Context) {
         put(K_FINGERPRINT, value, _resistFingerprinting, value)
 
     fun setCookieIsolation(value: Boolean) = put(K_COOKIE_ISOLATION, value, _cookieIsolation, value)
-    fun setClearCookiesOnClose(value: Boolean) =
-        put(K_CLEAR_ON_CLOSE, value, _clearCookiesOnClose, value)
+    fun setClearCookiesOnClose(value: Boolean) {
+        closePrefs.edit().putBoolean("clear_on_close", value).apply()
+        _clearCookiesOnClose.value = value
+    }
 
     fun setDenySiteNotifications(value: Boolean) =
         put(K_DENY_NOTIF, value, _denySiteNotifications, value)

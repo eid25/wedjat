@@ -69,8 +69,10 @@ class ExtensionManager(
                 scope.launch {
                     val allowed = runCatching { askPermission?.invoke(request) ?: false }
                         .getOrDefault(false)
+                    // Third flag is private browsing: the prompt tells the user it is
+                    // not granted, so the answer must match that.
                     result.complete(
-                        WebExtension.PermissionPromptResponse(allowed, allowed, allowed),
+                        WebExtension.PermissionPromptResponse(allowed, allowed, false),
                     )
                 }
                 return result

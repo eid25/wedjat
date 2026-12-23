@@ -82,7 +82,9 @@ class PasswordVault(private val context: Context) {
         val clean = PrivacySettings.normalizeHost(host) ?: return emptyList()
         return _entries.value.filter { entry ->
             val entryHost = PrivacySettings.normalizeHost(entry.host) ?: return@filter false
-            PrivacySettings.matches(clean, entryHost) || PrivacySettings.matches(entryHost, clean)
+            // A password saved for login.example.com belongs to that host only; a
+            // password saved for example.com covers its subdomains.
+            PrivacySettings.matches(clean, entryHost)
         }
     }
 
