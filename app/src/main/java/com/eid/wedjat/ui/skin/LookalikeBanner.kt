@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.sp
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.LookalikeUi
 import com.eid.wedjat.ui.theme.Almarai
+import com.eid.wedjat.ui.a11y.a11yTap
+import androidx.compose.foundation.layout.heightIn
 
 /**
  * The card that stops a page from loading when its address is a step away from a
@@ -46,22 +48,22 @@ internal fun LookalikeBanner(
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 16.sp,
+            fontSize = 17.sp,
         )
         Text(
             text = "${warning.host} شبه ${warning.looksLike}. ممكن يكون موقع مزيف بياخد بياناتك.",
             color = palette.secondary,
             fontFamily = Almarai,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .heightIn(min = 40.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(palette.ink)
-                    .clickable { actions.cancelLookalike() },
+                    .a11yTap { actions.cancelLookalike() },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -69,16 +71,16 @@ internal fun LookalikeBanner(
                     color = palette.ground,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                 )
             }
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .heightIn(min = 40.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(palette.fill)
-                    .clickable { actions.continueToLookalike() },
+                    .a11yTap { actions.continueToLookalike() },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -86,7 +88,7 @@ internal fun LookalikeBanner(
                     color = palette.ink,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                 )
             }
         }

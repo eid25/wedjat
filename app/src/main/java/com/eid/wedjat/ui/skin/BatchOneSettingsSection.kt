@@ -25,6 +25,13 @@ import com.eid.wedjat.library.VaultLockTimeouts
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.BrowserUiState
 import com.eid.wedjat.ui.theme.Almarai
+import com.eid.wedjat.ui.a11y.a11yTap
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
+import com.eid.wedjat.ui.a11y.a11ySwitch
+import androidx.compose.foundation.layout.heightIn
+
+
 
 /**
  * The settings for the first feature batch: containers, the gesture bar, the vault
@@ -60,7 +67,7 @@ internal fun BatchOneSettingsSection(
         color = palette.ink,
         fontFamily = Almarai,
         fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
+        fontSize = 15.sp,
     )
     ChoiceRow(
         choices = VaultLockTimeouts.choices,
@@ -77,7 +84,7 @@ internal fun BatchOneSettingsSection(
         },
         color = palette.secondary,
         fontFamily = Almarai,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
     )
 
     BatchLabel("الحافظة", palette)
@@ -87,7 +94,7 @@ internal fun BatchOneSettingsSection(
         color = palette.ink,
         fontFamily = Almarai,
         fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
+        fontSize = 15.sp,
     )
     ChoiceRow(
         choices = ClipboardPolicy.choices,
@@ -115,15 +122,15 @@ internal fun BatchOneSettingsSection(
                 text = gesture.label,
                 color = palette.ink,
                 fontFamily = Almarai,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 modifier = Modifier.weight(1f),
             )
             Box(
                 modifier = Modifier
-                    .height(34.dp)
+                    .heightIn(min = 34.dp)
                     .clip(RoundedCornerShape(17.dp))
                     .background(palette.fill)
-                    .clickable { actions.setGesture(gesture, nextAction(action)) }
+                    .a11yTap { actions.setGesture(gesture, nextAction(action)) }
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -132,7 +139,7 @@ internal fun BatchOneSettingsSection(
                     color = palette.ink,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                 )
             }
         }
@@ -161,10 +168,10 @@ private fun <T> ChoiceRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(38.dp)
+                    .heightIn(min = 38.dp)
                     .clip(RoundedCornerShape(19.dp))
                     .background(if (isSelected) palette.ink else palette.fill)
-                    .clickable { onPick(choice) },
+                    .a11yTap { onPick(choice) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -172,7 +179,7 @@ private fun <T> ChoiceRow(
                     color = if (isSelected) palette.ground else palette.ink,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                 )
             }
         }
@@ -186,7 +193,7 @@ private fun BatchLabel(text: String, palette: WedjatColors) {
         color = palette.secondary,
         fontFamily = Almarai,
         fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         modifier = Modifier.padding(top = 22.dp, bottom = 10.dp),
     )
 }
@@ -209,21 +216,24 @@ private fun BatchToggleRow(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
             )
             Text(
                 text = subtitle,
                 color = palette.secondary,
                 fontFamily = Almarai,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
             )
         }
         Box(
             modifier = Modifier
-                .height(30.dp)
+                .heightIn(min = 30.dp)
                 .clip(RoundedCornerShape(15.dp))
                 .background(if (checked) palette.turquoise else palette.fill)
-                .clickable { onChange(!checked) }
+                .a11ySwitch(
+                    label = title,
+                    state = LocalA11yStrings.current.get(if (checked) A11yKey.ON else A11yKey.OFF),
+                ) { onChange(!checked) }
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -232,7 +242,7 @@ private fun BatchToggleRow(
                 color = if (checked) palette.ground else palette.secondary,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
             )
         }
     }

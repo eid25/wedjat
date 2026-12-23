@@ -69,6 +69,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eid.wedjat.library.SuggestionKind
 import com.eid.wedjat.ui.BrowserActions
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.A11yPalette
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
 import com.eid.wedjat.ui.model.BrowserTab
 import com.eid.wedjat.ui.model.BrowserUiState
 import com.eid.wedjat.ui.model.Screen
@@ -76,6 +79,7 @@ import com.eid.wedjat.ui.text.PrivacyStrings
 import com.eid.wedjat.ui.theme.Almarai
 import com.eid.wedjat.ui.theme.arabicDigits
 import kotlinx.coroutines.delay
+import com.eid.wedjat.ui.a11y.a11yTap
 
 /**
  * Wedjat, direction A: the page is the screen. No address bar, no cards, no
@@ -232,6 +236,7 @@ private fun Capsule(
     modifier: Modifier = Modifier,
 ) {
     var mode by remember { mutableStateOf(Mode.COMPACT) }
+    val labels = LocalA11yStrings.current
     val sheetOpen = state.sheet != null
 
     // Hide on scroll down, come back on scroll up or when scrolling stops.
@@ -296,6 +301,7 @@ private fun Capsule(
             horizontalArrangement = Arrangement.spacedBy(Metrics.Gap),
         ) {
             CircleButton(
+                label = if (mode == Mode.EDITING) labels.get(A11yKey.CLOSE) else labels.get(A11yKey.BACK),
                 onClick = {
                     if (mode == Mode.EDITING) mode = Mode.COMPACT else actions.back()
                 },
@@ -358,7 +364,7 @@ private fun Capsule(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable {
+                            .a11yTap {
                                 actions.searchPick(suggestion)
                                 actions.searchClearMessage()
                                 mode = Mode.COMPACT
@@ -378,7 +384,7 @@ private fun Capsule(
                                 text = suggestion.text,
                                 color = palette.ink,
                                 fontFamily = Almarai,
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -387,7 +393,7 @@ private fun Capsule(
                                     text = hostOf(suggestion.url),
                                     color = palette.secondary,
                                     fontFamily = Almarai,
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = TextStyle(textDirection = TextDirection.Ltr),
@@ -422,7 +428,10 @@ private fun DomainBlock(
     val url = state.activeTab?.url.orEmpty()
     Column(
         modifier = modifier
-            .clickable(onClick = onClick)
+            .a11yTap(
+                onClick = onClick,
+                label = LocalA11yStrings.current.get(A11yKey.ADDRESS, hostOf(url).ifBlank { "-" }),
+            )
             .padding(horizontal = 6.dp),
         verticalArrangement = Arrangement.Center,
     ) {
@@ -431,7 +440,7 @@ private fun DomainBlock(
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End,
@@ -454,7 +463,7 @@ private fun DomainBlock(
                 color = palette.secondary,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 9.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
             )
         }
@@ -477,7 +486,7 @@ private fun CounterChip(blocked: Int, palette: WedjatColors, onClick: () -> Unit
             .height(Metrics.ChipHeight)
             .clip(RoundedCornerShape(Metrics.ChipRadius))
             .background(palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick, label = LocalA11yStrings.current.get(A11yKey.BLOCKED, blocked))
             .padding(horizontal = Metrics.CounterPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -487,7 +496,7 @@ private fun CounterChip(blocked: Int, palette: WedjatColors, onClick: () -> Unit
             color = palette.gold,
             fontFamily = Almarai,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 18.sp,
+            fontSize = 19.sp,
             letterSpacing = (-0.5).sp,
             maxLines = 1,
             modifier = Modifier.graphicsLayer {
@@ -501,7 +510,7 @@ private fun CounterChip(blocked: Int, palette: WedjatColors, onClick: () -> Unit
             color = palette.ink.copy(alpha = 0.76f),
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 9.sp,
+            fontSize = 12.sp,
             maxLines = 1,
         )
     }
@@ -514,7 +523,7 @@ private fun TabsChip(count: Int, palette: WedjatColors, onClick: () -> Unit) {
             .height(Metrics.ChipHeight)
             .clip(RoundedCornerShape(Metrics.ChipRadius))
             .background(palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick, label = LocalA11yStrings.current.get(A11yKey.TABS, count))
             .padding(horizontal = Metrics.TabsPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -525,7 +534,7 @@ private fun TabsChip(count: Int, palette: WedjatColors, onClick: () -> Unit) {
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 13.5.sp,
+            fontSize = 14.5.sp,
             maxLines = 1,
         )
     }
@@ -533,6 +542,7 @@ private fun TabsChip(count: Int, palette: WedjatColors, onClick: () -> Unit) {
 
 @Composable
 private fun CircleButton(
+    label: String,
     onClick: () -> Unit,
     enabled: Boolean,
     palette: WedjatColors,
@@ -555,7 +565,8 @@ private fun CircleButton(
             }
             .clip(CircleShape)
             .background(palette.fill)
-            .clickable(
+            .a11yTap(
+                label = label,
                 enabled = enabled,
                 interactionSource = interaction,
                 indication = null,
@@ -571,7 +582,12 @@ private fun CircleButton(
 private fun MenuButton(state: BrowserUiState, palette: WedjatColors, actions: BrowserActions) {
     var open by remember { mutableStateOf(false) }
     Box {
-        CircleButton(onClick = { open = true }, enabled = true, palette = palette) { tint ->
+        CircleButton(
+            label = LocalA11yStrings.current.get(A11yKey.MENU),
+            onClick = { open = true },
+            enabled = true,
+            palette = palette,
+        ) { tint ->
             MenuGlyph(tint)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -704,7 +720,7 @@ private fun AddressField(
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             textDirection = TextDirection.Ltr,
         ),
         cursorBrush = SolidColor(palette.lapiz),
@@ -802,31 +818,35 @@ internal data class WedjatColors(
     val shadow: Color,
 ) {
     companion object {
+        /**
+         * The pigments live in `ui/a11y/A11yPalette` as plain ints so the contrast
+         * test reads the same values these screens paint. Nothing here is a copy.
+         */
         fun of(dark: Boolean): WedjatColors = if (dark) {
             WedjatColors(
-                ground = Color(0xFF07080B),
-                ink = Color(0xFFF2F5F9),
-                secondary = Color(0xFF8790A0),
-                lapiz = Color(0xFF8492FF),
-                gold = Color(0xFFFFC24B),
-                turquoise = Color(0xFF31DACA),
-                glass = Color(0x851A1E25),
-                glassStrong = Color(0xF21A1E25),
-                fill = Color(0x0FFFFFFF),
-                shadow = Color(0x8C000000),
+                ground = Color(A11yPalette.Dark.Ground),
+                ink = Color(A11yPalette.Dark.Ink),
+                secondary = Color(A11yPalette.Dark.Secondary),
+                lapiz = Color(A11yPalette.Dark.Lapiz),
+                gold = Color(A11yPalette.Dark.Gold),
+                turquoise = Color(A11yPalette.Dark.Turquoise),
+                glass = Color(A11yPalette.Dark.Glass),
+                glassStrong = Color(A11yPalette.Dark.GlassStrong),
+                fill = Color(A11yPalette.Dark.Fill),
+                shadow = Color(A11yPalette.Dark.Shadow),
             )
         } else {
             WedjatColors(
-                ground = Color(0xFFF6F3EC),
-                ink = Color(0xFF0E1116),
-                secondary = Color(0xFF727A86),
-                lapiz = Color(0xFF2B3FD6),
-                gold = Color(0xFFD08F14),
-                turquoise = Color(0xFF00A094),
-                glass = Color(0x99FFFFFF),
-                glassStrong = Color(0xF7F6F3EC),
-                fill = Color(0x73FFFFFF),
-                shadow = Color(0x29181A20),
+                ground = Color(A11yPalette.Light.Ground),
+                ink = Color(A11yPalette.Light.Ink),
+                secondary = Color(A11yPalette.Light.Secondary),
+                lapiz = Color(A11yPalette.Light.Lapiz),
+                gold = Color(A11yPalette.Light.Gold),
+                turquoise = Color(A11yPalette.Light.Turquoise),
+                glass = Color(A11yPalette.Light.Glass),
+                glassStrong = Color(A11yPalette.Light.GlassStrong),
+                fill = Color(A11yPalette.Light.Fill),
+                shadow = Color(A11yPalette.Light.Shadow),
             )
         }
     }
@@ -876,19 +896,19 @@ private fun ExtensionPermissionDialog(
                     Text(
                         text = if (en) "It asks for nothing." else "مش طالبة أي صلاحية.",
                         fontFamily = Almarai,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         color = palette.secondary,
                     )
                 }
                 permissions.forEach {
-                    Text("• $it", fontFamily = Almarai, fontSize = 12.sp, color = palette.ink)
+                    Text("• $it", fontFamily = Almarai, fontSize = 13.sp, color = palette.ink)
                 }
                 if (sites.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = if (en) "Sites it can reach:" else "المواقع اللي توصلها:",
                         fontFamily = Almarai,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = palette.secondary,
                     )
                     Column(
@@ -897,7 +917,7 @@ private fun ExtensionPermissionDialog(
                             .verticalScroll(rememberScrollState()),
                     ) {
                         sites.forEach {
-                            Text("• $it", fontFamily = Almarai, fontSize = 12.sp, color = palette.ink)
+                            Text("• $it", fontFamily = Almarai, fontSize = 13.sp, color = palette.ink)
                         }
                     }
                 }
@@ -906,24 +926,24 @@ private fun ExtensionPermissionDialog(
                 Text(
                     text = if (en) "Data it says it collects:" else "بيانات بتقول إنها بتجمعها:",
                     fontFamily = Almarai,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = palette.secondary,
                 )
                 if (collection.isEmpty()) {
                     Text(
                         text = if (en) "nothing declared" else "مفيش حاجة معلنة",
-                        fontFamily = Almarai, fontSize = 12.sp, color = palette.ink,
+                        fontFamily = Almarai, fontSize = 13.sp, color = palette.ink,
                     )
                 } else {
                     collection.forEach {
-                        Text("• $it", fontFamily = Almarai, fontSize = 12.sp, color = palette.ink)
+                        Text("• $it", fontFamily = Almarai, fontSize = 13.sp, color = palette.ink)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = if (en) "Private browsing: not granted - it will not run in private tabs."
                     else "الوضع الخاص: مش مسموح — الإضافة مش هتشتغل في التبويبات الخاصة.",
-                    fontFamily = Almarai, fontSize = 11.sp, color = palette.secondary,
+                    fontFamily = Almarai, fontSize = 12.sp, color = palette.secondary,
                 )
             }
         },

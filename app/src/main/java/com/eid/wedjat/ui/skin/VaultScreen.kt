@@ -43,6 +43,10 @@ import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.VaultRow
 import com.eid.wedjat.ui.model.VaultUi
 import com.eid.wedjat.ui.theme.Almarai
+import com.eid.wedjat.ui.a11y.a11yTap
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
+
 
 /**
  * The password vault: a list, a search field, an add form, and the two buttons
@@ -80,7 +84,7 @@ internal fun VaultScreen(
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(palette.fill)
-                    .clickable { actions.closeVault() },
+                    .a11yTap(label = LocalA11yStrings.current.get(A11yKey.VAULT_CLOSE)) { actions.closeVault() },
                 contentAlignment = Alignment.Center,
             ) {
                 BackGlyph(palette.ink, 20.dp)
@@ -91,7 +95,7 @@ internal fun VaultScreen(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 26.sp,
+                fontSize = 28.sp,
             )
         }
 
@@ -183,7 +187,7 @@ internal fun VaultScreen(
                     text = if (en) "Nothing saved yet." else "مفيش حاجة محفوظة لسه.",
                     color = palette.secondary,
                     fontFamily = Almarai,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
             }
@@ -212,7 +216,7 @@ private fun EntryRow(
             .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(palette.fill)
-            .clickable(onClick = onFill)
+            .a11yTap(onClick = onFill)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -222,7 +226,7 @@ private fun EntryRow(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -230,7 +234,7 @@ private fun EntryRow(
                 text = row.username.ifBlank { row.host },
                 color = palette.secondary,
                 fontFamily = Almarai,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -239,10 +243,10 @@ private fun EntryRow(
             text = if (en) "Delete" else "امسح",
             color = palette.secondary,
             fontFamily = Almarai,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onDelete)
+                .a11yTap(onClick = onDelete, label = LocalA11yStrings.current.get(A11yKey.VAULT_DELETE, label))
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         )
     }
@@ -265,7 +269,7 @@ private fun Field(
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         if (value.isEmpty()) {
-            Text(hint, color = palette.secondary, fontFamily = Almarai, fontSize = 13.sp)
+            Text(hint, color = palette.secondary, fontFamily = Almarai, fontSize = 14.sp)
         }
         BasicTextField(
             value = value,
@@ -275,7 +279,7 @@ private fun Field(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 textDirection = TextDirection.Ltr,
             ),
             cursorBrush = SolidColor(palette.lapiz),
@@ -294,10 +298,10 @@ private fun SmallPill(label: String, palette: WedjatColors, onClick: () -> Unit)
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
-        Text(label, color = palette.ink, fontFamily = Almarai, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text(label, color = palette.ink, fontFamily = Almarai, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
 }
 
@@ -307,6 +311,6 @@ private fun Note(text: String, palette: WedjatColors, tint: Int) {
         text = text,
         color = androidx.compose.ui.graphics.Color(tint),
         fontFamily = Almarai,
-        fontSize = 12.sp,
+        fontSize = 13.sp,
     )
 }

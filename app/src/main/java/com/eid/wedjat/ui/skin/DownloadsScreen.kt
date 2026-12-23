@@ -51,6 +51,11 @@ import com.eid.wedjat.ui.model.DownloadUiState
 import com.eid.wedjat.ui.theme.Almarai
 import com.eid.wedjat.ui.theme.arabicDigits
 import java.util.Locale
+import com.eid.wedjat.ui.a11y.a11yTap
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
+import androidx.compose.foundation.layout.heightIn
+
 
 /**
  * Downloads, direction A: the same ground, the same glass pills, Almarai, no
@@ -81,7 +86,7 @@ internal fun DownloadsScreen(
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(palette.fill)
-                    .clickable { actions.closeDownloads() },
+                    .a11yTap(label = LocalA11yStrings.current.get(A11yKey.DOWNLOADS_CLOSE)) { actions.closeDownloads() },
                 contentAlignment = Alignment.Center,
             ) {
                 BackGlyph(palette.ink, 20.dp)
@@ -92,7 +97,7 @@ internal fun DownloadsScreen(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 28.sp,
+                fontSize = 30.sp,
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -100,7 +105,7 @@ internal fun DownloadsScreen(
                 color = palette.secondary,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
             )
         }
 
@@ -155,19 +160,19 @@ internal fun DownloadsScreen(
                         color = palette.ink,
                         fontFamily = Almarai,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = copy.emptyHint,
                         color = palette.secondary,
                         fontFamily = Almarai,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                     )
                 }
             }
 
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.heightIn(min = 40.dp))
         }
     }
 }
@@ -189,7 +194,7 @@ private fun FolderRow(state: DownloadUiState, actions: DownloadsActions, palette
                 color = palette.secondary,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
             )
             if (editing) {
                 BasicTextField(
@@ -200,7 +205,7 @@ private fun FolderRow(state: DownloadUiState, actions: DownloadsActions, palette
                         color = palette.ink,
                         fontFamily = Almarai,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         textDirection = TextDirection.Ltr,
                     ),
                     cursorBrush = SolidColor(palette.lapiz),
@@ -217,7 +222,7 @@ private fun FolderRow(state: DownloadUiState, actions: DownloadsActions, palette
                     color = palette.ink,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
+                    fontSize = 15.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -250,10 +255,10 @@ private fun PageActions(state: DownloadUiState, actions: DownloadsActions, palet
 private fun PageTile(label: String, palette: WedjatColors, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier = modifier
-            .height(46.dp)
+            .heightIn(min = 46.dp)
             .clip(RoundedCornerShape(23.dp))
             .background(palette.fill)
-            .clickable(onClick = onClick),
+            .a11yTap(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -261,7 +266,7 @@ private fun PageTile(label: String, palette: WedjatColors, modifier: Modifier = 
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
         )
     }
 }
@@ -282,7 +287,7 @@ private fun DownloadLine(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -294,7 +299,7 @@ private fun DownloadLine(
                     color = palette.gold,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                 )
             }
         }
@@ -323,7 +328,7 @@ private fun DownloadLine(
             },
             color = palette.secondary,
             fontFamily = Almarai,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -401,10 +406,10 @@ private fun ProgressLine(percent: Int, palette: WedjatColors) {
 private fun ActionChip(label: String, tint: Color, palette: WedjatColors, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .height(34.dp)
+            .heightIn(min = 34.dp)
             .clip(RoundedCornerShape(17.dp))
             .background(palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -413,7 +418,7 @@ private fun ActionChip(label: String, tint: Color, palette: WedjatColors, onClic
             color = tint,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             maxLines = 1,
         )
     }
@@ -426,7 +431,7 @@ private fun SectionLabel(text: String, palette: WedjatColors) {
         color = palette.secondary,
         fontFamily = Almarai,
         fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         modifier = Modifier.padding(top = 22.dp, bottom = 6.dp),
     )
 }
@@ -439,7 +444,7 @@ private fun MessageBanner(text: String, palette: WedjatColors, onDismiss: () -> 
             .padding(top = 14.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(palette.fill)
-            .clickable(onClick = onDismiss)
+            .a11yTap(onClick = onDismiss, label = LocalA11yStrings.current.get(A11yKey.MESSAGE_DISMISS))
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -447,7 +452,7 @@ private fun MessageBanner(text: String, palette: WedjatColors, onDismiss: () -> 
             text = text,
             color = palette.ink,
             fontFamily = Almarai,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(10.dp))

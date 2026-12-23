@@ -45,6 +45,17 @@ import com.eid.wedjat.ui.model.BrowserUiState
 import com.eid.wedjat.ui.model.ExtensionUi
 import com.eid.wedjat.ui.theme.Almarai
 import com.eid.wedjat.ui.theme.arabicDigits
+import com.eid.wedjat.ui.a11y.a11yTap
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
+import com.eid.wedjat.ui.a11y.a11yField
+import com.eid.wedjat.ui.a11y.a11yHeading
+import com.eid.wedjat.ui.a11y.a11ySwitch
+import androidx.compose.foundation.layout.heightIn
+
+
+
+
 
 /**
  * Settings in the same visual language as the browser: same ground, same glass
@@ -73,7 +84,7 @@ internal fun SettingsScreen(
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(palette.fill)
-                    .clickable { actions.closeSettings() },
+                    .a11yTap(label = LocalA11yStrings.current.get(A11yKey.SETTINGS_CLOSE)) { actions.closeSettings() },
                 contentAlignment = Alignment.Center,
             ) {
                 BackGlyph(palette.ink, 20.dp)
@@ -84,7 +95,7 @@ internal fun SettingsScreen(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 28.sp,
+                fontSize = 30.sp,
             )
         }
 
@@ -110,7 +121,7 @@ internal fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { actions.openPrivacy() }
+                    .a11yTap { actions.openPrivacy() }
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -120,13 +131,13 @@ internal fun SettingsScreen(
                         color = palette.ink,
                         fontFamily = Almarai,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                     )
                     Text(
                         text = "قائمة بيضاء، إيقاف مؤقت، تقرير أسبوعي",
                         color = palette.secondary,
                         fontFamily = Almarai,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                     )
                 }
                 Text(
@@ -134,7 +145,7 @@ internal fun SettingsScreen(
                     color = palette.lapiz,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 20.sp,
+                    fontSize = 22.sp,
                 )
             }
 
@@ -152,16 +163,16 @@ internal fun SettingsScreen(
                         color = palette.ink,
                         fontFamily = Almarai,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                     )
                     Text(
                         text = "uBlock Origin — ${state.blockedTotal.arabicDigits()} طلب محجوب",
                         color = palette.secondary,
                         fontFamily = Almarai,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                     )
                 }
-                PillSwitch(state.blockingEnabled, palette) { actions.setBlocking(it) }
+                PillSwitch(state.blockingEnabled, palette, "الحجب") { actions.setBlocking(it) }
             }
 
             ToggleRow(
@@ -194,13 +205,13 @@ internal fun SettingsScreen(
                         color = palette.ink,
                         fontFamily = Almarai,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                     )
                     Text(
                         text = if (state.notificationsAllowed) "مفعّلة" else "مقفولة — محتاجة إذن",
                         color = palette.secondary,
                         fontFamily = Almarai,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                     )
                 }
                 if (!state.notificationsAllowed) {
@@ -217,7 +228,7 @@ internal fun SettingsScreen(
                     text = "لسه مفيش إضافات مركّبة",
                     color = palette.secondary,
                     fontFamily = Almarai,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     modifier = Modifier.padding(vertical = 6.dp),
                 )
             }
@@ -230,7 +241,7 @@ internal fun SettingsScreen(
                         .padding(top = 14.dp)
                         .clip(RoundedCornerShape(22.dp))
                         .background(palette.fill)
-                        .clickable { actions.clearMessage() }
+                        .a11yTap(label = LocalA11yStrings.current.get(A11yKey.MESSAGE_DISMISS)) { actions.clearMessage() }
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -238,7 +249,7 @@ internal fun SettingsScreen(
                         text = text,
                         color = palette.ink,
                         fontFamily = Almarai,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(10.dp))
@@ -251,7 +262,7 @@ internal fun SettingsScreen(
             SectionLabel("النسخة الاحتياطية", palette)
             BackupPanel(palette)
 
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.heightIn(min = 40.dp))
         }
     }
 }
@@ -263,8 +274,10 @@ private fun SectionLabel(text: String, palette: WedjatColors) {
         color = palette.secondary,
         fontFamily = Almarai,
         fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
-        modifier = Modifier.padding(top = 22.dp, bottom = 10.dp),
+        fontSize = 13.sp,
+        modifier = Modifier
+            .padding(top = 22.dp, bottom = 10.dp)
+            .a11yHeading(),
     )
 }
 
@@ -297,10 +310,10 @@ private fun EngineChip(
 ) {
     Box(
         modifier = modifier
-            .height(46.dp)
+            .heightIn(min = 46.dp)
             .clip(RoundedCornerShape(23.dp))
             .background(if (selected) palette.ink else palette.fill)
-            .clickable(onClick = onClick),
+            .a11yTap(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -308,20 +321,24 @@ private fun EngineChip(
             color = if (selected) palette.ground else palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
         )
     }
 }
 
 @Composable
-private fun PillSwitch(checked: Boolean, palette: WedjatColors, onChange: (Boolean) -> Unit) {
+private fun PillSwitch(checked: Boolean, palette: WedjatColors, label: String, onChange: (Boolean) -> Unit) {
+    val labels = LocalA11yStrings.current
     Box(
         modifier = Modifier
             .width(52.dp)
-            .height(30.dp)
+            .heightIn(min = 30.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(if (checked) palette.turquoise else palette.fill)
-            .clickable { onChange(!checked) },
+            .a11ySwitch(
+                label = label,
+                state = labels.get(if (checked) A11yKey.ON else A11yKey.OFF),
+            ) { onChange(!checked) },
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(
@@ -354,16 +371,16 @@ internal fun ToggleRow(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
             )
             Text(
                 text = subtitle,
                 color = palette.secondary,
                 fontFamily = Almarai,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
             )
         }
-        PillSwitch(checked, palette, onChange)
+        PillSwitch(checked, palette, title, onChange)
     }
 }
 
@@ -371,10 +388,10 @@ internal fun ToggleRow(
 private fun SmallButton(label: String, palette: WedjatColors, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .height(36.dp)
+            .heightIn(min = 36.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -383,7 +400,7 @@ private fun SmallButton(label: String, palette: WedjatColors, onClick: () -> Uni
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
         )
     }
 }
@@ -407,7 +424,7 @@ private fun ExtensionRow(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -419,20 +436,20 @@ private fun ExtensionRow(
                 },
                 color = palette.secondary,
                 fontFamily = Almarai,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
             )
         }
         if (!ext.builtIn) {
             Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .clickable(enabled = !busy) { actions.removeExtension(ext.id) },
+                    .a11yTap(enabled = !busy) { actions.removeExtension(ext.id) },
                 contentAlignment = Alignment.Center,
             ) {
                 CloseGlyph(palette.secondary, 12.dp)
             }
         }
-        PillSwitch(ext.enabled, palette) { actions.setExtensionEnabled(ext.id, it) }
+        PillSwitch(ext.enabled, palette, ext.name) { actions.setExtensionEnabled(ext.id, it) }
     }
 }
 
@@ -444,7 +461,7 @@ private fun InstallExtensionRow(busy: Boolean, actions: BrowserActions, palette:
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(46.dp)
+                    .heightIn(min = 46.dp)
                     .clip(RoundedCornerShape(23.dp))
                     .background(palette.fill)
                     .padding(horizontal = 16.dp),
@@ -455,7 +472,7 @@ private fun InstallExtensionRow(busy: Boolean, actions: BrowserActions, palette:
                         text = "رابط إضافة من addons.mozilla.org",
                         color = palette.secondary,
                         fontFamily = Almarai,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                     )
                 }
                 BasicTextField(
@@ -465,7 +482,7 @@ private fun InstallExtensionRow(busy: Boolean, actions: BrowserActions, palette:
                     textStyle = TextStyle(
                         color = palette.ink,
                         fontFamily = Almarai,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         textDirection = TextDirection.Ltr,
                     ),
                     cursorBrush = SolidColor(palette.lapiz),
@@ -473,7 +490,7 @@ private fun InstallExtensionRow(busy: Boolean, actions: BrowserActions, palette:
                     keyboardActions = KeyboardActions(onDone = {
                         if (url.isNotBlank()) actions.installExtensionFromUrl(url)
                     }),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().a11yField(LocalA11yStrings.current.get(A11yKey.ADDRESS, "")),
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -484,9 +501,9 @@ private fun InstallExtensionRow(busy: Boolean, actions: BrowserActions, palette:
         Spacer(Modifier.height(10.dp))
         Row(
             modifier = Modifier
-                .height(40.dp)
+                .heightIn(min = 40.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .clickable(enabled = !busy) { actions.pickExtensionFile() }
+                .a11yTap(enabled = !busy) { actions.pickExtensionFile() }
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -495,7 +512,7 @@ private fun InstallExtensionRow(busy: Boolean, actions: BrowserActions, palette:
                 color = palette.lapiz,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
             )
         }
     }
@@ -512,7 +529,7 @@ private fun LanguageChip(
         modifier = Modifier
             .clip(RoundedCornerShape(18.dp))
             .background(if (selected) palette.lapiz else palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 9.dp),
     ) {
         Text(
@@ -520,7 +537,7 @@ private fun LanguageChip(
             color = if (selected) palette.ground else palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
         )
     }
 }

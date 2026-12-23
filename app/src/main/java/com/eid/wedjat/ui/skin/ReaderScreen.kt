@@ -66,6 +66,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import com.eid.wedjat.ui.a11y.a11yTap
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
+import com.eid.wedjat.ui.a11y.a11ySwitch
+
+
 
 /**
  * Reader mode: the article the companion extension pulled out of the page,
@@ -162,10 +168,10 @@ internal fun ReaderScreen(
                     .padding(bottom = 104.dp, start = 22.dp, end = 22.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(tones.ink)
-                    .clickable { actions.readerClearMessage() }
+                    .a11yTap { actions.readerClearMessage() }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                Text(text, color = tones.ground, fontFamily = Almarai, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(text, color = tones.ground, fontFamily = Almarai, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -187,7 +193,7 @@ private fun ReaderTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        CircleTap(tones) { actions.closeReader() }
+        CircleTap(tones, LocalA11yStrings.current.get(A11yKey.READER_CLOSE)) { actions.closeReader() }
         Spacer(Modifier.weight(1f))
         GlyphChip("A-", tones) { actions.readerFontScale(reader.fontScale - 0.1f) }
         GlyphChip("A+", tones) { actions.readerFontScale(reader.fontScale + 0.1f) }
@@ -222,20 +228,20 @@ private fun ReaderTopBar(
             text = note,
             color = tones.muted,
             fontFamily = Almarai,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
         )
     }
 }
 
 @Composable
-private fun CircleTap(tones: ReaderTones, onClick: () -> Unit) {
+private fun CircleTap(tones: ReaderTones, label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(40.dp)
             .clip(CircleShape)
             .background(tones.fill)
-            .clickable(onClick = onClick),
+            .a11yTap(onClick = onClick, label = label),
         contentAlignment = Alignment.Center,
     ) {
         CloseGlyph(tones.ink, 14.dp)
@@ -246,14 +252,14 @@ private fun CircleTap(tones: ReaderTones, onClick: () -> Unit) {
 private fun GlyphChip(label: String, tones: ReaderTones, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .height(34.dp)
+            .heightIn(min = 34.dp)
             .clip(RoundedCornerShape(17.dp))
             .background(tones.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = tones.ink, fontFamily = Almarai, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+        Text(label, color = tones.ink, fontFamily = Almarai, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
     }
 }
 
@@ -280,7 +286,7 @@ private fun ReaderHeader(article: Article, reader: ReaderUi, tones: ReaderTones)
             append(article.minutes.arabicDigits())
             append(" دقيقة قراءة")
         }
-        Text(meta, color = tones.muted, fontFamily = Almarai, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(meta, color = tones.muted, fontFamily = Almarai, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(14.dp))
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(tones.fill))
     }
@@ -417,7 +423,7 @@ private fun BlockView(
 private fun TableView(table: ReaderTable, wide: Boolean, tones: ReaderTones) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         if (table.caption.isNotBlank()) {
-            Text(table.caption, color = tones.muted, fontFamily = Almarai, fontSize = 11.sp, modifier = Modifier.padding(bottom = 6.dp))
+            Text(table.caption, color = tones.muted, fontFamily = Almarai, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
         }
         Row(
             modifier = Modifier
@@ -436,7 +442,7 @@ private fun TableView(table: ReaderTable, wide: Boolean, tones: ReaderTones) {
                                 color = if (index == 0) tones.ink else tones.muted,
                                 fontFamily = Almarai,
                                 fontWeight = if (index == 0) FontWeight.ExtraBold else FontWeight.Normal,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.5.sp,
                                 maxLines = 4,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
@@ -453,7 +459,7 @@ private fun TableView(table: ReaderTable, wide: Boolean, tones: ReaderTones) {
                 "الجداول مقطوعة — فعّل «جداول واسعة» من الإعدادات",
                 color = tones.muted,
                 fontFamily = Almarai,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
@@ -481,7 +487,7 @@ private fun ReaderFooter(
             color = tones.muted,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
         )
         Spacer(Modifier.weight(1f))
         GlyphChip(if (reader.autoScroll) "تمرير شغّال" else "تمرير تلقائي", tones) {
@@ -500,7 +506,7 @@ private fun ReaderSheet(tones: ReaderTones, onClose: () -> Unit, content: @Compo
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.34f))
-                .clickable(onClick = onClose),
+                .a11yTap(onClick = onClose),
         )
         Column(
             modifier = Modifier
@@ -515,7 +521,7 @@ private fun ReaderSheet(tones: ReaderTones, onClose: () -> Unit, content: @Compo
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
                 Box(
-                    modifier = Modifier.size(34.dp).clip(CircleShape).background(tones.fill).clickable(onClick = onClose),
+                    modifier = Modifier.size(34.dp).clip(CircleShape).background(tones.fill).a11yTap(onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) { CloseGlyph(tones.ink, 12.dp) }
             }
@@ -533,10 +539,10 @@ private fun ReadingListBody(
     onClose: () -> Unit,
 ) {
     Column {
-        Text("قائمة القراءة", color = tones.ink, fontFamily = Almarai, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+        Text("قائمة القراءة", color = tones.ink, fontFamily = Almarai, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
         Spacer(Modifier.height(10.dp))
         if (pages.isEmpty()) {
-            Text("لسه مفيش صفحات محفوظة", color = tones.muted, fontFamily = Almarai, fontSize = 12.sp)
+            Text("لسه مفيش صفحات محفوظة", color = tones.muted, fontFamily = Almarai, fontSize = 13.sp)
             return@Column
         }
         LazyColumn {
@@ -545,7 +551,7 @@ private fun ReadingListBody(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f).clickable {
+                    Column(modifier = Modifier.weight(1f).a11yTap {
                         actions.readerOpenPage(page.url)
                         actions.readerMarkRead(page.url, true)
                         onClose()
@@ -555,7 +561,7 @@ private fun ReadingListBody(
                             color = tones.ink,
                             fontFamily = Almarai,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
+                            fontSize = 14.5.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -563,11 +569,15 @@ private fun ReadingListBody(
                             hostOf(page.url) + if (page.read) " · مقروءة" else "",
                             color = tones.muted,
                             fontFamily = Almarai,
-                            fontSize = 10.5.sp,
+                            fontSize = 12.sp,
                         )
                     }
                     Box(
-                        modifier = Modifier.size(32.dp).clickable { actions.readerRemovePage(page.url) },
+                        modifier = Modifier
+                            .size(32.dp)
+                            .a11yTap(
+                                label = LocalA11yStrings.current.get(A11yKey.READER_REMOVE_PAGE),
+                            ) { actions.readerRemovePage(page.url) },
                         contentAlignment = Alignment.Center,
                     ) { CloseGlyph(tones.muted, 11.dp) }
                 }
@@ -579,31 +589,35 @@ private fun ReadingListBody(
 @Composable
 private fun QuotesBody(quotes: List<SavedQuote>, actions: ReaderActions, tones: ReaderTones) {
     Column {
-        Text("الاقتباسات", color = tones.ink, fontFamily = Almarai, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+        Text("الاقتباسات", color = tones.ink, fontFamily = Almarai, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
         Spacer(Modifier.height(10.dp))
         if (quotes.isEmpty()) {
             Text(
                 "لسه مفيش اقتباسات — حدّد نص في الصفحة واحفظه، أو اضغط مطوّل على فقرة في القارئ",
                 color = tones.muted,
                 fontFamily = Almarai,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
             )
             return@Column
         }
         LazyColumn {
             items(quotes) { quote ->
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
-                    Text(quote.text, color = tones.ink, fontFamily = Almarai, fontSize = 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Text(quote.text, color = tones.ink, fontFamily = Almarai, fontSize = 14.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             hostOf(quote.url),
                             color = tones.muted,
                             fontFamily = Almarai,
-                            fontSize = 10.5.sp,
+                            fontSize = 12.sp,
                             modifier = Modifier.weight(1f),
                         )
                         Box(
-                            modifier = Modifier.size(28.dp).clickable { actions.readerRemoveQuote(quote.addedAt) },
+                            modifier = Modifier
+                                .size(28.dp)
+                                .a11yTap(
+                                    label = LocalA11yStrings.current.get(A11yKey.READER_REMOVE_QUOTE),
+                                ) { actions.readerRemoveQuote(quote.addedAt) },
                             contentAlignment = Alignment.Center,
                         ) { CloseGlyph(tones.muted, 10.dp) }
                     }
@@ -616,7 +630,7 @@ private fun QuotesBody(quotes: List<SavedQuote>, actions: ReaderActions, tones: 
 @Composable
 private fun ReaderSettingsBody(reader: ReaderUi, actions: ReaderActions, tones: ReaderTones) {
     Column {
-        Text("إعدادات القراءة", color = tones.ink, fontFamily = Almarai, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+        Text("إعدادات القراءة", color = tones.ink, fontFamily = Almarai, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
         Spacer(Modifier.height(8.dp))
         ToggleRow("ليلي قسري لكل المواقع", reader.forceDark, tones) { actions.readerSetForceDark(it) }
         ToggleRow("سيبيا لكل المواقع", reader.sepia, tones) { actions.readerSetSepia(it) }
@@ -630,7 +644,7 @@ private fun ReaderSettingsBody(reader: ReaderUi, actions: ReaderActions, tones: 
             color = tones.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
             GlyphChip("أصغر", tones) { actions.readerSetTextScale(reader.textScale - 10) }
@@ -642,7 +656,7 @@ private fun ReaderSettingsBody(reader: ReaderUi, actions: ReaderActions, tones: 
             "سرعة التمرير في القارئ",
             color = tones.muted,
             fontFamily = Almarai,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
             listOf(1, 2, 4, 6).forEach { speed ->
@@ -660,14 +674,17 @@ private fun ToggleRow(label: String, checked: Boolean, tones: ReaderTones, onCha
         modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = tones.ink, fontFamily = Almarai, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+        Text(label, color = tones.ink, fontFamily = Almarai, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
         Box(
             modifier = Modifier
                 .width(46.dp)
                 .height(26.dp)
                 .clip(RoundedCornerShape(13.dp))
                 .background(if (checked) tones.accent else tones.fill)
-                .clickable { onChange(!checked) },
+                .a11ySwitch(
+                    label = label,
+                    state = LocalA11yStrings.current.get(if (checked) A11yKey.ON else A11yKey.OFF),
+                ) { onChange(!checked) },
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
             Box(
@@ -684,7 +701,7 @@ private fun ToggleRow(label: String, checked: Boolean, tones: ReaderTones, onCha
 @Composable
 private fun CenterNote(text: String, tones: ReaderTones) {
     Box(modifier = Modifier.fillMaxSize().padding(30.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = tones.muted, fontFamily = Almarai, fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text(text, color = tones.muted, fontFamily = Almarai, fontSize = 14.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -695,7 +712,7 @@ private fun SectionNote(text: String, tones: ReaderTones) {
         color = tones.muted,
         fontFamily = Almarai,
         fontWeight = FontWeight.Bold,
-        fontSize = 10.5.sp,
+        fontSize = 12.sp,
         modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
     )
 }

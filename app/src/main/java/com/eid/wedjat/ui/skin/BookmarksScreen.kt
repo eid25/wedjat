@@ -43,6 +43,10 @@ import com.eid.wedjat.ui.text.BookmarkStrings
 import com.eid.wedjat.ui.text.BookmarksText
 import com.eid.wedjat.ui.theme.Almarai
 import com.eid.wedjat.ui.theme.arabicDigits
+import com.eid.wedjat.ui.a11y.a11yTap
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
+
 
 /**
  * Bookmarks: the list, one level of folders, editing, and the two buttons that
@@ -84,7 +88,7 @@ internal fun BookmarksScreen(
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(palette.fill)
-                    .clickable { actions.closeBookmarks() },
+                    .a11yTap(label = LocalA11yStrings.current.get(A11yKey.BOOKMARKS_CLOSE)) { actions.closeBookmarks() },
                 contentAlignment = Alignment.Center,
             ) {
                 BackGlyph(palette.ink, 20.dp)
@@ -96,14 +100,14 @@ internal fun BookmarksScreen(
                     color = palette.ink,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 26.sp,
+                    fontSize = 28.sp,
                 )
                 Text(
                     text = "${ui.total.arabicDigits()} ${text.saved}",
                     color = palette.secondary,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                 )
             }
             LibPill(text.export, palette, palette.secondary) { actions.bookmarksExport() }
@@ -197,10 +201,10 @@ internal fun BookmarksScreen(
                             color = palette.ink,
                             fontFamily = Almarai,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
+                            fontSize = 15.sp,
                         )
                         Spacer(Modifier.height(6.dp))
-                        Text(text.emptyHint, color = palette.secondary, fontFamily = Almarai, fontSize = 12.sp)
+                        Text(text.emptyHint, color = palette.secondary, fontFamily = Almarai, fontSize = 13.sp)
                     }
                 }
             }
@@ -216,14 +220,14 @@ internal fun BookmarksScreen(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { actions.bookmarkOpen(row.url) },
+                                .a11yTap { actions.bookmarkOpen(row.url) },
                         ) {
                             Text(
                                 text = row.title,
                                 color = palette.ink,
                                 fontFamily = Almarai,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -231,7 +235,7 @@ internal fun BookmarksScreen(
                                 text = if (row.folderName.isBlank()) row.host else "${row.host} · ${row.folderName}",
                                 color = palette.secondary,
                                 fontFamily = Almarai,
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = TextStyle(textDirection = TextDirection.Ltr),

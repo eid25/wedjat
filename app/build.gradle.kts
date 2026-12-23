@@ -31,7 +31,11 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            all { it.systemProperty("robolectric.graphicsMode", "NATIVE") }
+            all {
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                // The accessibility scan reads the UI sources; it needs to find them.
+                it.systemProperty("wedjat.projectDir", rootProject.projectDir.absolutePath)
+            }
         }
     }
 

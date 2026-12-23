@@ -26,6 +26,7 @@ import com.eid.wedjat.library.GestureAction
 import com.eid.wedjat.library.GestureBar
 import com.eid.wedjat.library.GestureBarConfig
 import com.eid.wedjat.ui.theme.Almarai
+import androidx.compose.foundation.layout.heightIn
 
 /**
  * The gesture bar: a thin strip under the address capsule where the user's own
@@ -45,7 +46,7 @@ internal fun GestureBarView(
     val right = config.bindings[Gesture.SWIPE_LEFT]?.label.orEmpty()
     Row(
         modifier = modifier
-            .height(28.dp)
+            .heightIn(min = 28.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(palette.fill)
             .pointerInput(config) {
@@ -77,7 +78,7 @@ internal fun GestureBarView(
             text = "‹ $left",
             color = palette.secondary,
             fontFamily = Almarai,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -86,7 +87,7 @@ internal fun GestureBarView(
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -94,7 +95,7 @@ internal fun GestureBarView(
             text = "$right ›",
             color = palette.secondary,
             fontFamily = Almarai,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

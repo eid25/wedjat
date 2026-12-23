@@ -55,6 +55,12 @@ import com.eid.wedjat.ui.model.BrowserUiState
 import com.eid.wedjat.ui.model.HistoryUi
 import com.eid.wedjat.ui.theme.Almarai
 import com.eid.wedjat.ui.theme.arabicDigits
+import com.eid.wedjat.ui.a11y.a11yTap
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
+import com.eid.wedjat.ui.a11y.a11yScrim
+
+
 
 /** Which language the sheet speaks. Both sets of strings live in [TabsText]. */
 // The app-wide language enum lives in core; the sheet uses that one.
@@ -99,11 +105,7 @@ internal fun TabsSheet(
                 .fillMaxSize()
                 .graphicsLayer { alpha = scrim }
                 .background(Color.Black)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
+                .a11yScrim(onDismiss),
         )
 
         Column(
@@ -130,7 +132,7 @@ internal fun TabsSheet(
                     color = palette.ink,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 20.sp,
+                    fontSize = 22.sp,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -138,7 +140,7 @@ internal fun TabsSheet(
                         color = palette.secondary,
                         fontFamily = Almarai,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -146,8 +148,8 @@ internal fun TabsSheet(
                         color = palette.secondary,
                         fontFamily = Almarai,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable {
+                        fontSize = 13.sp,
+                        modifier = Modifier.a11yTap {
                             historyOpen = false
                             onDismiss()
                         },
@@ -265,7 +267,7 @@ internal fun TabsSheet(
                                 color = palette.secondary,
                                 fontFamily = Almarai,
                                 fontWeight = FontWeight.Normal,
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp),
                             )
                         }
@@ -319,7 +321,7 @@ private fun SearchField(
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
         ),
         cursorBrush = SolidColor(palette.lapiz),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -329,7 +331,7 @@ private fun SearchField(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 22.dp, vertical = 8.dp)
-                    .height(42.dp)
+                    .heightIn(min = 42.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(palette.fill)
                     .padding(horizontal = 16.dp),
@@ -341,7 +343,7 @@ private fun SearchField(
                         color = palette.secondary,
                         fontFamily = Almarai,
                         fontWeight = FontWeight.Normal,
-                        fontSize = 12.5.sp,
+                        fontSize = 13.5.sp,
                         maxLines = 1,
                     )
                 } else {
@@ -366,7 +368,7 @@ private fun SectionLabel(label: String, count: Int, palette: WedjatColors) {
             color = palette.secondary,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
         )
         Spacer(Modifier.width(6.dp))
         Text(
@@ -374,7 +376,7 @@ private fun SectionLabel(label: String, count: Int, palette: WedjatColors) {
             color = palette.secondary,
             fontFamily = Almarai,
             fontWeight = FontWeight.Normal,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
         )
     }
 }
@@ -406,7 +408,7 @@ private fun GroupHeader(
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -416,7 +418,7 @@ private fun GroupHeader(
             color = palette.secondary,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
         )
         Spacer(Modifier.width(10.dp))
         Text(
@@ -424,24 +426,30 @@ private fun GroupHeader(
             color = palette.lapiz,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            modifier = Modifier.clickable(onClick = onRename).padding(4.dp),
+            fontSize = 12.sp,
+            modifier = Modifier
+                .a11yTap(onClick = onRename, label = LocalA11yStrings.current.get(A11yKey.RENAME_GROUP))
+                .padding(4.dp),
         )
         Text(
             text = text.share,
             color = palette.lapiz,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            modifier = Modifier.clickable(onClick = onShare).padding(4.dp),
+            fontSize = 12.sp,
+            modifier = Modifier
+                .a11yTap(onClick = onShare, label = LocalA11yStrings.current.get(A11yKey.SHARE_GROUP))
+                .padding(4.dp),
         )
         Text(
             text = text.closeGroup,
             color = palette.secondary,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            modifier = Modifier.clickable(onClick = onClose).padding(4.dp),
+            fontSize = 12.sp,
+            modifier = Modifier
+                .a11yTap(onClick = onClose, label = LocalA11yStrings.current.get(A11yKey.CLOSE_GROUP))
+                .padding(4.dp),
         )
     }
 }
@@ -457,7 +465,7 @@ private fun GroupNameField(initial: String, palette: WedjatColors, onSubmit: (St
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
         ),
         cursorBrush = SolidColor(palette.lapiz),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -465,7 +473,7 @@ private fun GroupNameField(initial: String, palette: WedjatColors, onSubmit: (St
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 22.dp, vertical = 6.dp)
-            .height(40.dp)
+            .heightIn(min = 40.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(palette.fill)
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -488,8 +496,11 @@ private fun TabRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
-            .clickable(onClick = onSelect)
+            .heightIn(min = 56.dp)
+            .a11yTap(
+                onClick = onSelect,
+                label = LocalA11yStrings.current.get(A11yKey.SELECT_TAB, tab.title.ifBlank { hostOf(tab.url) }),
+            )
             .padding(horizontal = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -505,7 +516,7 @@ private fun TabRow(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -514,7 +525,7 @@ private fun TabRow(
                 color = palette.secondary,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Normal,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -524,8 +535,16 @@ private fun TabRow(
             color = if (tab.pinned) palette.gold else palette.secondary,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 10.5.sp,
-            modifier = Modifier.clickable(onClick = onPin).padding(horizontal = 5.dp, vertical = 4.dp),
+            fontSize = 12.sp,
+            modifier = Modifier
+                .a11yTap(
+                    onClick = onPin,
+                    label = LocalA11yStrings.current.get(
+                        if (tab.pinned) A11yKey.UNPIN_TAB else A11yKey.PIN_TAB,
+                        tab.title.ifBlank { hostOf(tab.url) },
+                    ),
+                )
+                .padding(horizontal = 5.dp, vertical = 4.dp),
         )
         Box {
             Text(
@@ -533,8 +552,15 @@ private fun TabRow(
                 color = palette.lapiz,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 10.5.sp,
-                modifier = Modifier.clickable { groupMenu = true }.padding(horizontal = 5.dp, vertical = 4.dp),
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .a11yTap(
+                        label = LocalA11yStrings.current.get(
+                            A11yKey.TAB_GROUP,
+                            tab.title.ifBlank { hostOf(tab.url) },
+                        ),
+                    ) { groupMenu = true }
+                    .padding(horizontal = 5.dp, vertical = 4.dp),
             )
             androidx.compose.material3.DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
                 androidx.compose.material3.DropdownMenuItem(
@@ -556,7 +582,12 @@ private fun TabRow(
             }
         }
         Box(
-            modifier = Modifier.size(40.dp).clickable(onClick = onClose),
+            modifier = Modifier
+                .size(40.dp)
+                .a11yTap(
+                    onClick = onClose,
+                    label = LocalA11yStrings.current.get(A11yKey.CLOSE_TAB, tab.title.ifBlank { hostOf(tab.url) }),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             CloseGlyph(palette.secondary, 14.dp)
@@ -571,12 +602,12 @@ private fun SheetAction(label: String, palette: WedjatColors, onClick: () -> Uni
         color = palette.ink,
         fontFamily = Almarai,
         fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         maxLines = 1,
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
             .background(palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
     )
 }
@@ -597,7 +628,7 @@ private fun HistoryList(
                         text = text.nothingFound,
                         color = palette.secondary,
                         fontFamily = Almarai,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
                     )
                 }
@@ -606,8 +637,8 @@ private fun HistoryList(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
-                        .clickable { onOpen(entry.url) }
+                        .heightIn(min = 52.dp)
+                        .a11yTap { onOpen(entry.url) }
                         .padding(horizontal = 22.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -617,7 +648,7 @@ private fun HistoryList(
                             color = palette.ink,
                             fontFamily = Almarai,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -626,7 +657,7 @@ private fun HistoryList(
                             color = palette.secondary,
                             fontFamily = Almarai,
                             fontWeight = FontWeight.Normal,
-                            fontSize = 10.5.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(textDirection = TextDirection.Ltr),

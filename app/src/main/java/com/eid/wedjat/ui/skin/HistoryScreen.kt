@@ -38,6 +38,10 @@ import com.eid.wedjat.ui.model.HistoryRow
 import com.eid.wedjat.ui.text.HistoryStrings
 import com.eid.wedjat.ui.theme.Almarai
 import com.eid.wedjat.ui.theme.arabicDigits
+import com.eid.wedjat.ui.a11y.a11yTap
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
+
 
 /**
  * The full history: every visit, grouped by day, newest first, searchable, and
@@ -72,7 +76,7 @@ internal fun HistoryScreen(
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(palette.fill)
-                    .clickable { actions.closeHistoryScreen() },
+                    .a11yTap(label = LocalA11yStrings.current.get(A11yKey.HISTORY_CLOSE)) { actions.closeHistoryScreen() },
                 contentAlignment = Alignment.Center,
             ) {
                 BackGlyph(palette.ink, 20.dp)
@@ -84,14 +88,14 @@ internal fun HistoryScreen(
                     color = palette.ink,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 26.sp,
+                    fontSize = 28.sp,
                 )
                 Text(
                     text = "${count.arabicDigits()} ${text.visits}",
                     color = palette.secondary,
                     fontFamily = Almarai,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                 )
             }
             if (history.confirmingClearAll) {
@@ -112,7 +116,7 @@ internal fun HistoryScreen(
                     text = text.clearAllQuestion,
                     color = palette.ink,
                     fontFamily = Almarai,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(10.dp))
@@ -143,7 +147,7 @@ internal fun HistoryScreen(
                             color = palette.ink,
                             fontFamily = Almarai,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
+                            fontSize = 15.sp,
                         )
                         if (history.query.isBlank()) {
                             Spacer(Modifier.height(6.dp))
@@ -151,7 +155,7 @@ internal fun HistoryScreen(
                                 text = text.emptyHint,
                                 color = palette.secondary,
                                 fontFamily = Almarai,
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                             )
                         }
                     }
@@ -192,7 +196,7 @@ private fun DayHeader(day: HistoryDayUi, palette: WedjatColors, clearLabel: Stri
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             modifier = Modifier.weight(1f),
         )
         Text(
@@ -200,7 +204,7 @@ private fun DayHeader(day: HistoryDayUi, palette: WedjatColors, clearLabel: Stri
             color = palette.secondary,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
         )
         Spacer(Modifier.width(6.dp))
         LibAction(clearLabel, palette, palette.secondary, onClear)
@@ -222,7 +226,7 @@ private fun HistoryRowItem(
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onOpen)
+            .a11yTap(onClick = onOpen)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -233,7 +237,7 @@ private fun HistoryRowItem(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -242,19 +246,19 @@ private fun HistoryRowItem(
                     text = row.time,
                     color = palette.secondary,
                     fontFamily = Almarai,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                 )
                 Text(
                     text = " · ",
                     color = palette.secondary,
                     fontFamily = Almarai,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                 )
                 Text(
                     text = row.host,
                     color = palette.secondary,
                     fontFamily = Almarai,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(textDirection = TextDirection.Ltr),

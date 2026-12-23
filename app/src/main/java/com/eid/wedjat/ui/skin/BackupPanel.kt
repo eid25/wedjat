@@ -36,6 +36,8 @@ import com.eid.wedjat.ui.theme.Almarai
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.eid.wedjat.ui.a11y.a11yTap
+import androidx.compose.foundation.layout.heightIn
 
 /**
  * Full backup and restore, password encrypted.
@@ -224,7 +226,7 @@ internal fun BackupPanel(palette: WedjatColors) {
                             if (en) "The password you set when you made the backup." else "نفس كلمة السر اللي حطتها وقت النسخة."
                         },
                         fontFamily = Almarai,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         color = palette.secondary,
                     )
                     Spacer(Modifier.height(12.dp))
@@ -280,7 +282,7 @@ internal fun BackupPanel(palette: WedjatColors) {
         },
         color = palette.secondary,
         fontFamily = Almarai,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         modifier = Modifier.padding(bottom = 10.dp),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -320,7 +322,7 @@ internal fun BackupPanel(palette: WedjatColors) {
             text = it,
             color = palette.ink,
             fontFamily = Almarai,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             modifier = Modifier.padding(top = 10.dp),
         )
     }
@@ -336,7 +338,7 @@ private fun PasswordField(
         value = value,
         onValueChange = onChange,
         singleLine = true,
-        textStyle = TextStyle(color = palette.ink, fontFamily = Almarai, fontSize = 13.sp),
+        textStyle = TextStyle(color = palette.ink, fontFamily = Almarai, fontSize = 14.sp),
         cursorBrush = SolidColor(palette.ink),
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier
@@ -350,10 +352,10 @@ private fun PasswordField(
 private fun BackupButton(label: String, palette: WedjatColors, onClick: () -> Unit) {
     androidx.compose.foundation.layout.Box(
         modifier = Modifier
-            .height(36.dp)
+            .heightIn(min = 36.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = androidx.compose.ui.Alignment.Center,
     ) {
@@ -362,7 +364,7 @@ private fun BackupButton(label: String, palette: WedjatColors, onClick: () -> Un
             color = palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
         )
     }
 }

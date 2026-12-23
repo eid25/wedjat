@@ -52,6 +52,14 @@ import com.eid.wedjat.library.SuggestionKind
 import com.eid.wedjat.ui.SearchActions
 import com.eid.wedjat.ui.model.BrowserUiState
 import com.eid.wedjat.ui.theme.Almarai
+import com.eid.wedjat.ui.a11y.a11yTap
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
+import com.eid.wedjat.ui.a11y.a11yScrim
+import com.eid.wedjat.ui.a11y.a11ySwitch
+
+
+
 
 /**
  * Quick search from the capsule: the field, suggestions as you type, the search
@@ -74,7 +82,7 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.4f))
-                .clickable { actions.closeSearch() },
+                .a11yScrim { actions.closeSearch() },
         )
         Column(
             modifier = Modifier
@@ -89,14 +97,14 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
+                        .heightIn(min = 50.dp)
                         .clip(RoundedCornerShape(25.dp))
                         .background(palette.fill)
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (search.query.isEmpty()) {
-                        Text("ابحث أو اكتب عنوان", color = palette.secondary, fontFamily = Almarai, fontSize = 13.sp)
+                        Text("ابحث أو اكتب عنوان", color = palette.secondary, fontFamily = Almarai, fontSize = 14.sp)
                     }
                     BasicTextField(
                         value = search.query,
@@ -106,7 +114,7 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                             color = palette.ink,
                             fontFamily = Almarai,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
+                            fontSize = 15.sp,
                             textDirection = TextDirection.Content,
                         ),
                         cursorBrush = SolidColor(palette.lapiz),
@@ -152,7 +160,7 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { actions.searchPick(suggestion) }
+                                .a11yTap { actions.searchPick(suggestion) }
                                 .padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -175,7 +183,7 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                                     text = suggestion.text,
                                     color = palette.ink,
                                     fontFamily = Almarai,
-                                    fontSize = 13.sp,
+                                    fontSize = 14.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -184,7 +192,7 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                                         text = hostOf(suggestion.url),
                                         color = palette.secondary,
                                         fontFamily = Almarai,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         style = TextStyle(textDirection = TextDirection.Ltr),
@@ -202,7 +210,7 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                         color = palette.secondary,
                         fontFamily = Almarai,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 10.5.sp,
+                        fontSize = 12.sp,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
@@ -210,8 +218,8 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                         color = palette.lapiz,
                         fontFamily = Almarai,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 10.5.sp,
-                        modifier = Modifier.clickable { actions.searchClearHistory() },
+                        fontSize = 12.sp,
+                        modifier = Modifier.a11yTap { actions.searchClearHistory() },
                     )
                 }
                 LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
@@ -219,7 +227,7 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { actions.searchUseSuggestion(query) }
+                                .a11yTap { actions.searchUseSuggestion(query) }
                                 .padding(vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -227,13 +235,17 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                                 query,
                                 color = palette.ink,
                                 fontFamily = Almarai,
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                             Box(
-                                modifier = Modifier.size(28.dp).clickable { actions.searchRemoveHistory(query) },
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .a11yTap(
+                                        label = LocalA11yStrings.current.get(A11yKey.SEARCH_REMOVE, query),
+                                    ) { actions.searchRemoveHistory(query) },
                                 contentAlignment = Alignment.Center,
                             ) { CloseGlyph(palette.secondary, 10.dp) }
                         }
@@ -249,7 +261,7 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                     "اقتراحات من المحرك (بتبعت اللي بتكتبه للمحرك)",
                     color = palette.secondary,
                     fontFamily = Almarai,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier.weight(1f),
                 )
                 Box(
@@ -258,7 +270,12 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                         .height(24.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (search.suggestionsEnabled) palette.turquoise else palette.fill)
-                        .clickable { actions.searchSuggestionsEnabled(!search.suggestionsEnabled) },
+                        .a11ySwitch(
+                            label = LocalA11yStrings.current.get(A11yKey.SUGGESTIONS_TOGGLE),
+                            state = LocalA11yStrings.current.get(
+                                if (search.suggestionsEnabled) A11yKey.ON else A11yKey.OFF,
+                            ),
+                        ) { actions.searchSuggestionsEnabled(!search.suggestionsEnabled) },
                     contentAlignment = if (search.suggestionsEnabled) Alignment.CenterEnd else Alignment.CenterStart,
                 ) {
                     Box(
@@ -276,13 +293,13 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                     text,
                     color = palette.ink,
                     fontFamily = Almarai,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(palette.fill)
-                        .clickable { actions.searchClearMessage() }
+                        .a11yTap { actions.searchClearMessage() }
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                 )
             }
@@ -294,14 +311,14 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
 private fun RoundAction(label: String, palette: WedjatColors, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .height(44.dp)
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = palette.ink, fontFamily = Almarai, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+        Text(label, color = palette.ink, fontFamily = Almarai, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
     }
 }
 
@@ -309,10 +326,10 @@ private fun RoundAction(label: String, palette: WedjatColors, onClick: () -> Uni
 private fun EngineChip(label: String, selected: Boolean, palette: WedjatColors, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .height(32.dp)
+            .heightIn(min = 32.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(if (selected) palette.ink else palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -321,7 +338,7 @@ private fun EngineChip(label: String, selected: Boolean, palette: WedjatColors, 
             color = if (selected) palette.ground else palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             maxLines = 1,
         )
     }
@@ -342,7 +359,7 @@ private fun AddEngineRow(palette: WedjatColors, onAdd: (String, String) -> Unit)
                 "%s مكان كلمة البحث",
                 color = palette.secondary,
                 fontFamily = Almarai,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 modifier = Modifier.align(Alignment.CenterVertically),
             )
         }
@@ -354,14 +371,14 @@ private fun Field(value: String, hint: String, palette: WedjatColors, onChange: 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(palette.fill)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (value.isEmpty()) {
-            Text(hint, color = palette.secondary, fontFamily = Almarai, fontSize = 11.5.sp)
+            Text(hint, color = palette.secondary, fontFamily = Almarai, fontSize = 12.5.sp)
         }
         BasicTextField(
             value = value,
@@ -370,7 +387,7 @@ private fun Field(value: String, hint: String, palette: WedjatColors, onChange: 
             textStyle = TextStyle(
                 color = palette.ink,
                 fontFamily = Almarai,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 textDirection = TextDirection.Ltr,
             ),
             cursorBrush = SolidColor(palette.lapiz),
@@ -400,20 +417,20 @@ internal fun FindBar(state: BrowserUiState, actions: SearchActions, palette: Wed
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(38.dp)
+                .heightIn(min = 38.dp)
                 .clip(RoundedCornerShape(19.dp))
                 .background(palette.fill)
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (find.findQuery.isEmpty()) {
-                Text("دوّر في الصفحة", color = palette.secondary, fontFamily = Almarai, fontSize = 12.sp)
+                Text("دوّر في الصفحة", color = palette.secondary, fontFamily = Almarai, fontSize = 13.sp)
             }
             BasicTextField(
                 value = find.findQuery,
                 onValueChange = { actions.findQuery(it) },
                 singleLine = true,
-                textStyle = TextStyle(color = palette.ink, fontFamily = Almarai, fontSize = 12.5.sp),
+                textStyle = TextStyle(color = palette.ink, fontFamily = Almarai, fontSize = 13.5.sp),
                 cursorBrush = SolidColor(palette.lapiz),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { actions.findNext() }),
@@ -424,12 +441,33 @@ internal fun FindBar(state: BrowserUiState, actions: SearchActions, palette: Wed
             find.findResult,
             color = palette.secondary,
             fontFamily = Almarai,
-            fontSize = 10.5.sp,
+            fontSize = 12.sp,
             maxLines = 1,
         )
-        Text("▲", color = palette.ink, fontFamily = Almarai, fontSize = 11.sp, modifier = Modifier.clickable { actions.findPrevious() })
-        Text("▼", color = palette.ink, fontFamily = Almarai, fontSize = 11.sp, modifier = Modifier.clickable { actions.findNext() })
-        Box(modifier = Modifier.size(30.dp).clickable { actions.closeFind() }, contentAlignment = Alignment.Center) {
+        Text(
+            "▲",
+            color = palette.ink,
+            fontFamily = Almarai,
+            fontSize = 13.sp,
+            modifier = Modifier.a11yTap(
+                label = LocalA11yStrings.current.get(A11yKey.FIND_PREVIOUS),
+            ) { actions.findPrevious() },
+        )
+        Text(
+            "▼",
+            color = palette.ink,
+            fontFamily = Almarai,
+            fontSize = 13.sp,
+            modifier = Modifier.a11yTap(
+                label = LocalA11yStrings.current.get(A11yKey.FIND_NEXT),
+            ) { actions.findNext() },
+        )
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .a11yTap(label = LocalA11yStrings.current.get(A11yKey.FIND_CLOSE)) { actions.closeFind() },
+            contentAlignment = Alignment.Center,
+        ) {
             CloseGlyph(palette.secondary, 11.dp)
         }
     }
@@ -445,7 +483,7 @@ internal fun ImageSearchSheet(state: BrowserUiState, actions: SearchActions, pal
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.4f))
-                .clickable { actions.closeImageSearch() },
+                .a11yScrim { actions.closeImageSearch() },
         )
         Column(
             modifier = Modifier
@@ -461,19 +499,19 @@ internal fun ImageSearchSheet(state: BrowserUiState, actions: SearchActions, pal
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 19.sp,
+                fontSize = 20.sp,
             )
             Text(
                 "اختار صورة من الصفحة الحالية وابحث عنها بالمحرك المختار",
                 color = palette.secondary,
                 fontFamily = Almarai,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
             )
             if (search.imagesLoading) {
-                Text("بجمع صور الصفحة…", color = palette.secondary, fontFamily = Almarai, fontSize = 12.sp)
+                Text("بجمع صور الصفحة…", color = palette.secondary, fontFamily = Almarai, fontSize = 13.sp)
             } else if (search.images.isEmpty()) {
-                Text("مفيش صور في الصفحة دي", color = palette.secondary, fontFamily = Almarai, fontSize = 12.sp)
+                Text("مفيش صور في الصفحة دي", color = palette.secondary, fontFamily = Almarai, fontSize = 13.sp)
             } else {
                 LazyColumn {
                     items(search.images) { image ->
@@ -502,7 +540,7 @@ internal fun ImageSearchSheet(state: BrowserUiState, actions: SearchActions, pal
                                 image.alt.ifBlank { hostOf(image.src) },
                                 color = palette.ink,
                                 fontFamily = Almarai,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.5.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),

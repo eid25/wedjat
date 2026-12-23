@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.theme.Almarai
+import com.eid.wedjat.ui.a11y.a11yTap
+import androidx.compose.foundation.layout.heightIn
 
 /**
  * The screen between the browser and the vault: the vault stays shut until the
@@ -63,13 +65,13 @@ internal fun VaultLockPrompt(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 26.sp,
+                fontSize = 28.sp,
             )
             Text(
                 text = "كلمات المرور محتاجة بصمة الإصبع عشان تتفتح.",
                 color = palette.secondary,
                 fontFamily = Almarai,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 textAlign = TextAlign.Center,
             )
             problem?.let {
@@ -77,7 +79,7 @@ internal fun VaultLockPrompt(
                     text = it,
                     color = palette.secondary,
                     fontFamily = Almarai,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -109,10 +111,10 @@ private fun PromptButton(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .heightIn(min = 46.dp)
             .clip(RoundedCornerShape(23.dp))
             .background(if (filled) palette.ink else palette.fill)
-            .clickable(onClick = onClick),
+            .a11yTap(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -120,7 +122,7 @@ private fun PromptButton(
             color = if (filled) palette.ground else palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
+            fontSize = 15.sp,
         )
     }
 }

@@ -29,6 +29,7 @@ import com.eid.wedjat.ui.model.PrivacyFlag
 import com.eid.wedjat.ui.model.PrivacyUi
 import com.eid.wedjat.ui.model.SiteRow
 import com.eid.wedjat.ui.text.PrivacyText
+import androidx.compose.foundation.layout.heightIn
 
 /**
  * The privacy and blocking screen.
@@ -64,9 +65,9 @@ fun PrivacyScreen(
                 .padding(horizontal = 18.dp, vertical = 14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text(text.back, color = accent, fontSize = 14.sp) }
+                TextButton(onClick = onBack) { Text(text.back, color = accent, fontSize = 15.sp) }
                 Spacer(Modifier.weight(1f))
-                Text(text.title, color = ink, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text(text.title, color = ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(10.dp))
 
@@ -135,15 +136,15 @@ fun PrivacyScreen(
             Card(card) {
                 val host = state.currentHost
                 if (host == null) {
-                    Text(text.allowListEmpty, color = muted, fontSize = 13.sp)
+                    Text(text.allowListEmpty, color = muted, fontSize = 14.sp)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(host, color = ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(host, color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             Text(
                                 if (state.isPaused(host)) text.pausedUntil else text.pauseSite,
                                 color = muted,
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                             )
                         }
                         if (state.isAllowed(host)) {
@@ -160,7 +161,7 @@ fun PrivacyScreen(
                 }
                 state.allowList.forEach { allowed ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(allowed, color = ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Text(allowed, color = ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
                         SmallAction(text.removeSite, muted) { onRemoveSite(allowed) }
                     }
                 }
@@ -170,11 +171,11 @@ fun PrivacyScreen(
             Card(card) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(text.todayBlocked, color = muted, fontSize = 12.sp)
+                        Text(text.todayBlocked, color = muted, fontSize = 13.sp)
                         Text(
                             "${state.todayAds} · ${state.todayTrackers} · ${PrivacyUi.megabytes(state.todayBytes)} MB",
                             color = ink,
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -182,36 +183,36 @@ fun PrivacyScreen(
                 }
                 val week = state.weekly
                 if (week == null || (week.ads == 0 && week.trackers == 0)) {
-                    Text(text.noNumbersYet, color = muted, fontSize = 13.sp)
+                    Text(text.noNumbersYet, color = muted, fontSize = 14.sp)
                 } else {
-                    Text(text.weeklyTitle, color = ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text.weeklyTitle, color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         "${week.ads} ${text.weeklyAds} · ${week.trackers} ${text.weeklyTrackers}",
                         color = muted,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                     )
                     Text(
                         "${PrivacyUi.megabytes(week.bytes)} ${text.weeklySaved} · ${week.days} ${text.weeklyDays}",
                         color = muted,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                     )
                     Spacer(Modifier.height(6.dp))
-                    Text(text.topSites, color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text.topSites, color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     week.top.forEach { row -> SiteLine(row, ink, muted) }
                     Spacer(Modifier.height(4.dp))
-                    Text(text.estimateNote, color = muted, fontSize = 11.sp)
+                    Text(text.estimateNote, color = muted, fontSize = 12.sp)
                 }
             }
 
             Section(text.topSites, muted)
             Card(card) {
                 if (state.perSite.isEmpty()) {
-                    Text(text.noNumbersYet, color = muted, fontSize = 13.sp)
+                    Text(text.noNumbersYet, color = muted, fontSize = 14.sp)
                 } else {
                     state.perSite.take(8).forEach { row -> SiteLine(row, ink, muted) }
                 }
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.heightIn(min = 28.dp))
         }
     }
 }
@@ -219,7 +220,7 @@ fun PrivacyScreen(
 @Composable
 private fun Section(label: String, muted: Color) {
     Spacer(Modifier.height(16.dp))
-    Text(label, color = muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    Text(label, color = muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(6.dp))
 }
 
@@ -246,8 +247,8 @@ private fun Toggle(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = ink, fontSize = 15.sp)
-            Text(hint, color = muted, fontSize = 12.sp)
+            Text(title, color = ink, fontSize = 16.sp)
+            Text(hint, color = muted, fontSize = 13.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }
@@ -255,17 +256,17 @@ private fun Toggle(
 
 @Composable
 private fun SmallAction(label: String, tint: Color, onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text(label, color = tint, fontSize = 12.sp) }
+    TextButton(onClick = onClick) { Text(label, color = tint, fontSize = 13.sp) }
 }
 
 @Composable
 private fun SiteLine(row: SiteRow, ink: Color, muted: Color) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(row.host, color = ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(row.host, color = ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
         Text(
             "${row.total} · ${PrivacyUi.megabytes(row.bytes)} MB",
             color = muted,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
         )
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eid.wedjat.ui.theme.Almarai
+import com.eid.wedjat.ui.a11y.a11yTap
 
 /**
  * The small pieces the history and bookmark screens share. They follow the vault
@@ -44,7 +45,7 @@ internal fun LibField(
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         if (value.isEmpty()) {
-            Text(hint, color = palette.secondary, fontFamily = Almarai, fontSize = 13.sp)
+            Text(hint, color = palette.secondary, fontFamily = Almarai, fontSize = 14.sp)
         }
         BasicTextField(
             value = value,
@@ -54,7 +55,7 @@ internal fun LibField(
                 color = palette.ink,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 textDirection = if (ltr) TextDirection.Ltr else TextDirection.Content,
             ),
             cursorBrush = SolidColor(palette.lapiz),
@@ -69,7 +70,7 @@ internal fun LibPill(label: String, palette: WedjatColors, tint: Color? = null, 
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Text(
@@ -77,7 +78,7 @@ internal fun LibPill(label: String, palette: WedjatColors, tint: Color? = null, 
             color = tint ?: palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             maxLines = 1,
         )
     }
@@ -89,7 +90,7 @@ internal fun LibNote(text: String, palette: WedjatColors, tint: Color) {
         text = text,
         color = tint,
         fontFamily = Almarai,
-        fontSize = 12.sp,
+        fontSize = 13.sp,
         modifier = Modifier.padding(vertical = 4.dp),
     )
 }
@@ -102,12 +103,12 @@ internal fun LibAction(label: String, palette: WedjatColors, tint: Color? = null
         color = tint ?: palette.secondary,
         fontFamily = Almarai,
         fontWeight = FontWeight.Bold,
-        fontSize = 10.5.sp,
+        fontSize = 12.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
     )
 }
@@ -119,7 +120,7 @@ internal fun LibChip(label: String, selected: Boolean, palette: WedjatColors, on
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) palette.turquoise else palette.fill)
-            .clickable(onClick = onClick)
+            .a11yTap(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {
         Text(
@@ -127,7 +128,7 @@ internal fun LibChip(label: String, selected: Boolean, palette: WedjatColors, on
             color = if (selected) palette.ground else palette.ink,
             fontFamily = Almarai,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.5.sp,
+            fontSize = 12.5.sp,
             maxLines = 1,
         )
     }

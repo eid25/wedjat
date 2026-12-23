@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.eid.wedjat.core.UiLang
 import com.eid.wedjat.engine.EngineSurface
 import com.eid.wedjat.ui.BrowserHost
+import com.eid.wedjat.ui.a11y.A11yStrings
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
 import com.eid.wedjat.ui.theme.WedjatTheme
 import androidx.compose.ui.platform.LocalContext
 
@@ -91,7 +93,10 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             // The interface follows the chosen language: Arabic right to left, English left to right.
             val direction = if (state.lang == UiLang.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides direction,
+                LocalA11yStrings provides A11yStrings.of(state.lang),
+            ) {
                 WedjatTheme {
                     // One Back press closes what is on top or steps back through the
                     // page; only a second press, soon after, leaves the app.
