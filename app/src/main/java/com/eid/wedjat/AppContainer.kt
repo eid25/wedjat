@@ -58,6 +58,9 @@ class AppContainer(context: Context) {
 
     /** First feature batch: containers, gestures, vault lock, clipboard. Own prefs file. */
     val batch = com.eid.wedjat.core.BatchOneSettings(appContext)
+
+    /** Fourth feature batch: smart back, one-handed mode, per-gesture buzz, burn tabs. */
+    val batchFour = com.eid.wedjat.core.BatchFourSettings(appContext)
     val language = LanguageStore()
     val engine = EngineProvider(appContext) { settings.forceDark.value }
     val counter = AdBlockCounter(appContext)
@@ -87,6 +90,7 @@ class AppContainer(context: Context) {
         privacy = privacy,
         history = history,
         persistence = PrefsTabPersistence(appContext),
+        burnBook = batchFour,
     )
 
     val vault = com.eid.wedjat.engine.PasswordVault(appContext)
@@ -118,6 +122,7 @@ class AppContainer(context: Context) {
         vault = vault,
         vaultAutofill = vaultAutofill,
         batch = batch,
+        batchFour = batchFour,
         clipboard = clipboardGuard,
         vaultLock = vaultLock,
         language = language,
@@ -173,6 +178,9 @@ class AppContainer(context: Context) {
                 tabs.onExtensionReady(ublock)
                 _boot.value = Boot.Ready(ublock.metaData.version)
                 Log.i(WedjatApp.TAG, "uBlock Origin ready: ${ublock.metaData.version}")
+                // A burn tab open when the app was killed left its jar behind; empty it
+                // before anything else touches storage.
+                tabs.sweepBurnLeftovers()
                 if (!tabs.restore()) tabs.newTab(HOME_URL)
             } catch (t: Throwable) {
                 Log.e(WedjatApp.TAG, "boot failed", t)

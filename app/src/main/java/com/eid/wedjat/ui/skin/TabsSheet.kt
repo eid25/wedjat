@@ -142,6 +142,18 @@ internal fun TabsSheet(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
+                        text = "＋ حرق",
+                        color = palette.gold,
+                        fontFamily = Almarai,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable {
+                            actions.newBurnTab()
+                            onDismiss()
+                        },
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
                         text = text.close,
                         color = palette.secondary,
                         fontFamily = Almarai,
@@ -192,6 +204,7 @@ internal fun TabsSheet(
                                 onClose = { actions.closeTab(tab.id) },
                                 onPin = { actions.pinTab(tab.id) },
                                 onGroup = { groupId -> actions.assignGroup(tab.id, groupId) },
+                                onBurn = { actions.setBurn(tab.id, !tab.burn) },
                             )
                         }
                     }
@@ -234,6 +247,7 @@ internal fun TabsSheet(
                                 onClose = { actions.closeTab(tab.id) },
                                 onPin = { actions.pinTab(tab.id) },
                                 onGroup = { groupId -> actions.assignGroup(tab.id, groupId) },
+                                onBurn = { actions.setBurn(tab.id, !tab.burn) },
                             )
                         }
                     }
@@ -254,6 +268,7 @@ internal fun TabsSheet(
                                 onClose = { actions.closeTab(tab.id) },
                                 onPin = { actions.pinTab(tab.id) },
                                 onGroup = { groupId -> actions.assignGroup(tab.id, groupId) },
+                                onBurn = { actions.setBurn(tab.id, !tab.burn) },
                             )
                         }
                     }
@@ -483,6 +498,7 @@ private fun TabRow(
     onClose: () -> Unit,
     onPin: () -> Unit,
     onGroup: (String?) -> Unit,
+    onBurn: () -> Unit,
 ) {
     var groupMenu by remember { mutableStateOf(false) }
     Row(
@@ -519,6 +535,14 @@ private fun TabRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Text(
+            text = if (tab.burn) "🔥" else "حرق",
+            color = if (tab.burn) palette.gold else palette.secondary,
+            fontFamily = Almarai,
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.5.sp,
+            modifier = Modifier.clickable(onClick = onBurn).padding(horizontal = 5.dp, vertical = 4.dp),
+        )
         Text(
             text = if (tab.pinned) text.unpin else text.pin,
             color = if (tab.pinned) palette.gold else palette.secondary,

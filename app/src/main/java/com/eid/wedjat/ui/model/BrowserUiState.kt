@@ -20,6 +20,8 @@ data class BrowserTab(
     val scrollY: Int = 0,
     val pinned: Boolean = false,
     val groupId: String? = null,
+    /** A burn tab: its own jar, emptied when it closes. */
+    val burn: Boolean = false,
 )
 
 data class TabGroupUi(
@@ -90,11 +92,19 @@ data class BrowserUiState(
     val vaultLockAvailable: Boolean = false,
     val vaultLockPrompt: Boolean = false,
     val lookalike: LookalikeUi? = null,
+    // Fourth feature batch.
+    val smartBack: Boolean = true,
+    val oneHanded: Boolean = false,
+    val haptics: Boolean = true,
+    val containerBadge: ContainerUi? = null,
 ) {
     val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeTabId }
     val canGoBack: Boolean get() = activeTab?.canGoBack == true
     val canGoForward: Boolean get() = activeTab?.canGoForward == true
 }
+
+/** The jar the current page is in, as the address capsule shows it. */
+data class ContainerUi(val key: String, val label: String, val colorIndex: Int)
 
 /** A site that looks like a trusted one, waiting for the user to say yes or no. */
 data class LookalikeUi(

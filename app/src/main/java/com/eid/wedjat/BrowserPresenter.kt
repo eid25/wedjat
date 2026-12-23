@@ -80,6 +80,7 @@ class BrowserPresenter(
     private val history: HistoryStore,
     private val bookmarks: BookmarkStore,
     private val batch: com.eid.wedjat.core.BatchOneSettings,
+    private val batchFour: com.eid.wedjat.core.BatchFourSettings,
     private val clipboard: com.eid.wedjat.engine.ClipboardGuard,
     private val vaultLock: com.eid.wedjat.engine.VaultLock,
     private val scope: CoroutineScope,
@@ -264,7 +265,7 @@ class BrowserPresenter(
             tabs = list.map {
                 BrowserTab(
                     it.id, it.url, it.title, it.progress, it.canGoBack, it.canGoForward,
-                    it.live, it.scrollY, it.pinned, it.groupId,
+                    it.live, it.scrollY, it.pinned, it.groupId, it.burn,
                 )
             },
             activeId = activeId,
@@ -374,6 +375,8 @@ class BrowserPresenter(
         val bookmarks: BookmarksUi,
     )
 
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
     private data class Assembled(
         val core: Core,
         val chrome: Chrome,
@@ -441,10 +444,22 @@ class BrowserPresenter(
         )
     }
 
+    private data class BatchFourUi(
+        val smartBack: Boolean,
+        val oneHanded: Boolean,
+        val haptics: Boolean,
+    )
+
+    private val batchFourUi = combine(
+        batchFour.smartBack,
+        batchFour.oneHanded,
+        batchFour.haptics,
+    ) { smart, oneHanded, haptics -> BatchFourUi(smart, oneHanded, haptics) }
+
     val state: StateFlow<BrowserUiState> = combine(
         assembled,
         privacyUi,
-        combine(features, vaultUi, batchUi) { f, v, b -> Triple(f, v, b) },
+        combine(features, vaultUi, batchUi, batchFourUi) { f, v, b, b4 -> Quad(f, v, b, b4) },
         language.lang,
         libraryUi,
     ) { a, priv, both, lang, lib ->
@@ -489,6 +504,15 @@ class BrowserPresenter(
             vaultLockAvailable = both.third.lockAvailable,
             vaultLockPrompt = both.third.prompt,
             lookalike = both.third.lookalike,
+            smartBack = both.fourth.smartBack,
+            oneHanded = both.fourth.oneHanded,
+            haptics = both.fourth.haptics,
+            containerBadge = com.eid.wedjat.library.ContainerBadges
+                .forUrl(
+                    a.core.tabs.firstOrNull { it.id == a.core.activeId }?.url,
+                    both.third.containers,
+                )
+                ?.let { com.eid.wedjat.ui.model.ContainerUi(it.key, it.label, it.colorIndex) },
             lang = lang,
             sheet = sheet.value,
             busy = a.extras.busy,
@@ -544,7 +568,16 @@ class BrowserPresenter(
         lookalike.value = null
     }
 
-    override fun back() = activeId?.let { tabs.goBack(it) } ?: Unit
+    /**
+     * Back, with the smart rule: when the tab's own back-forward list has an earlier page
+     * on the same site, jump there instead of stepping onto whatever redirect or login
+     * page sat in between. The switch turns the rule off; a plain step is always the
+     * fallback.
+     */
+    override fun back() {
+        val id = activeId ?: return
+        tabs.smartBack(id, smart = batchFour.smartBack.value)
+    }
     override fun forward() = activeId?.let { tabs.goForward(it) } ?: Unit
     override fun reload() = activeId?.let { tabs.reload(it) } ?: Unit
     override fun newTab() { tabs.newTab() }
@@ -852,6 +885,32 @@ class BrowserPresenter(
     ) = batch.setGesture(gesture, action)
 
     override fun setContainersEnabled(enabled: Boolean) = batch.setContainers(enabled)
+
+    /** Empties the jar of the site in the address bar, and leaves every other jar alone. */
+    override fun clearCurrentContainer() {
+        val url = activeTab()?.url
+        val host = com.eid.wedjat.library.ContainerBadges.hostToClear(url, batch.containers.value)
+        if (host == null) {
+            message.value = "الموقع ده مش في حاوية — الحاويات مقفولة"
+            return
+        }
+        tabs.clearSiteData(host)
+        activeId?.let { tabs.reload(it) }
+        message.value = "حاوية $host اتمسحت"
+    }
+
+    override fun newBurnTab() {
+        tabs.newTab(burn = true)
+        message.value = "تاب حرق — بياناته تتمسح لما تقفله"
+    }
+
+    override fun setBurn(tabId: String, burn: Boolean) = tabs.setBurn(tabId, burn)
+
+    override fun setSmartBack(enabled: Boolean) = batchFour.setSmartBack(enabled)
+
+    override fun setOneHanded(enabled: Boolean) = batchFour.setOneHanded(enabled)
+
+    override fun setHaptics(enabled: Boolean) = batchFour.setHaptics(enabled)
 
     override fun setTyposquatEnabled(enabled: Boolean) = batch.setTyposquat(enabled)
 

@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -67,6 +68,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eid.wedjat.library.OneHanded
+import com.eid.wedjat.library.OneHandedMetrics
 import com.eid.wedjat.library.SuggestionKind
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.BrowserTab
@@ -173,6 +176,7 @@ fun WedjatSkin(
             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
         )
 
+        val sizes = OneHanded.metrics(state.oneHanded)
         if (state.reader.visible) {
             ReaderScreen(state = state, actions = actions, palette = palette)
         } else {
@@ -180,17 +184,38 @@ fun WedjatSkin(
                 state = state,
                 actions = actions,
                 palette = palette,
+                sizes = sizes,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+            if (state.oneHanded) {
+                // One-handed mode: the actions you reach for most sit in a strip above
+                // the capsule, with targets a thumb can hit without looking.
+                ReachRow(
+                    actions = actions,
+                    palette = palette,
+                    sizes = sizes,
+                    haptics = state.haptics,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(
+                            bottom = (sizes.capsuleHeightDp + sizes.capsuleBottomDp + 6).dp,
+                        ),
+                )
+            }
             if (state.gestureBar.enabled) {
                 GestureBarView(
                     config = state.gestureBar,
                     palette = palette,
+                    haptics = state.haptics,
                     onGesture = { actions.runGesture(it) },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = Metrics.CapsuleHeight + Metrics.CapsuleBottom),
+                        .padding(
+                            bottom = (sizes.capsuleHeightDp + sizes.capsuleBottomDp +
+                                if (state.oneHanded) 58 else 0).dp,
+                        ),
                 )
             }
         }
@@ -229,6 +254,7 @@ private fun Capsule(
     state: BrowserUiState,
     actions: BrowserActions,
     palette: WedjatColors,
+    sizes: OneHandedMetrics,
     modifier: Modifier = Modifier,
 ) {
     var mode by remember { mutableStateOf(Mode.COMPACT) }
@@ -267,7 +293,8 @@ private fun Capsule(
         label = "capsuleAlpha",
     )
 
-    val shape = RoundedCornerShape(Metrics.CapsuleRadius)
+    val shape = RoundedCornerShape((sizes.capsuleHeightDp / 2).dp)
+    val chipHeight = sizes.touchTargetDp.dp
 
     Box(modifier = modifier.fillMaxWidth().navigationBarsPadding()) {
         Row(
@@ -275,10 +302,10 @@ private fun Capsule(
                 .padding(
                     start = Metrics.CapsuleSideInset,
                     end = Metrics.CapsuleSideInset,
-                    bottom = Metrics.CapsuleBottom,
+                    bottom = sizes.capsuleBottomDp.dp,
                 )
                 .fillMaxWidth()
-                .height(Metrics.CapsuleHeight)
+                .height(sizes.capsuleHeightDp.dp)
                 .graphicsLayer {
                     translationY = hideOffset.toPx()
                     alpha = hideAlpha
@@ -301,6 +328,7 @@ private fun Capsule(
                 },
                 enabled = mode == Mode.EDITING || state.canGoBack,
                 palette = palette,
+                size = sizes.touchTargetDp.dp,
             ) { tint ->
                 if (mode == Mode.EDITING) {
                     CloseGlyph(tint)
@@ -332,14 +360,24 @@ private fun Capsule(
                     modifier = Modifier.weight(1f),
                     onClick = { mode = Mode.EDITING },
                 )
+                state.containerBadge?.let { badge ->
+                    ContainerChip(
+                        badge = badge,
+                        palette = palette,
+                        height = chipHeight,
+                        onClick = { actions.clearCurrentContainer() },
+                    )
+                }
                 CounterChip(
                     blocked = state.blockedInActiveTab,
                     palette = palette,
+                    height = chipHeight,
                     onClick = { actions.setBlocking(!state.blockingEnabled) },
                 )
                 TabsChip(
                     count = state.tabs.size,
                     palette = palette,
+                    height = chipHeight,
                     onClick = { actions.openTabs() },
                 )
             }
@@ -462,7 +500,12 @@ private fun DomainBlock(
 }
 
 @Composable
-private fun CounterChip(blocked: Int, palette: WedjatColors, onClick: () -> Unit) {
+private fun CounterChip(
+    blocked: Int,
+    palette: WedjatColors,
+    onClick: () -> Unit,
+    height: androidx.compose.ui.unit.Dp = Metrics.ChipHeight,
+) {
     val bump = remember { Animatable(1f) }
     var previous by remember { mutableIntStateOf(blocked) }
     LaunchedEffect(blocked) {
@@ -474,8 +517,8 @@ private fun CounterChip(blocked: Int, palette: WedjatColors, onClick: () -> Unit
     }
     Column(
         modifier = Modifier
-            .height(Metrics.ChipHeight)
-            .clip(RoundedCornerShape(Metrics.ChipRadius))
+            .height(height)
+            .clip(RoundedCornerShape(height / 2))
             .background(palette.fill)
             .clickable(onClick = onClick)
             .padding(horizontal = Metrics.CounterPadding),
@@ -508,11 +551,16 @@ private fun CounterChip(blocked: Int, palette: WedjatColors, onClick: () -> Unit
 }
 
 @Composable
-private fun TabsChip(count: Int, palette: WedjatColors, onClick: () -> Unit) {
+private fun TabsChip(
+    count: Int,
+    palette: WedjatColors,
+    onClick: () -> Unit,
+    height: androidx.compose.ui.unit.Dp = Metrics.ChipHeight,
+) {
     Row(
         modifier = Modifier
-            .height(Metrics.ChipHeight)
-            .clip(RoundedCornerShape(Metrics.ChipRadius))
+            .height(height)
+            .clip(RoundedCornerShape(height / 2))
             .background(palette.fill)
             .clickable(onClick = onClick)
             .padding(horizontal = Metrics.TabsPadding),
@@ -531,11 +579,121 @@ private fun TabsChip(count: Int, palette: WedjatColors, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The jar the page is in, as a chip next to the address. Tapping it empties that site's
+ * jar and leaves every other site signed in.
+ */
+@Composable
+private fun ContainerChip(
+    badge: com.eid.wedjat.ui.model.ContainerUi,
+    palette: WedjatColors,
+    height: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .height(height)
+            .clip(RoundedCornerShape(height / 2))
+            .background(palette.fill)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(containerColor(badge.colorIndex)),
+        )
+        Text(
+            text = badge.label,
+            color = palette.secondary,
+            fontFamily = Almarai,
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The colour a jar keeps between visits. */
+private fun containerColor(index: Int): Color = when (index % 6) {
+    0 -> Color(0xFF2B3FD6)
+    1 -> Color(0xFF00A094)
+    2 -> Color(0xFFD08F14)
+    3 -> Color(0xFFB4478F)
+    4 -> Color(0xFF4B7F52)
+    else -> Color(0xFF7A5BD6)
+}
+
+/**
+ * One-handed mode's strip: the five actions a thumb reaches for, each a target big
+ * enough to hit without aiming. The order follows the reading direction so the primary
+ * action sits nearest the thumb.
+ */
+@Composable
+private fun ReachRow(
+    actions: BrowserActions,
+    palette: WedjatColors,
+    sizes: OneHandedMetrics,
+    haptics: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val view = LocalView.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(30.dp))
+            .background(palette.glassStrong)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        OneHanded.reachActions(rtl).forEach { action ->
+            Box(
+                modifier = Modifier
+                    .size(sizes.touchTargetDp.dp)
+                    .clip(CircleShape)
+                    .background(palette.fill)
+                    .clickable {
+                        Haptics.press(view, haptics)
+                        actions.runGesture(action)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = reachGlyph(action),
+                    color = palette.ink,
+                    fontFamily = Almarai,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (sizes.iconDp + 4).sp,
+                )
+            }
+        }
+    }
+}
+
+private fun reachGlyph(action: com.eid.wedjat.library.GestureAction): String = when (action) {
+    com.eid.wedjat.library.GestureAction.BACK -> "‹"
+    com.eid.wedjat.library.GestureAction.FORWARD -> "›"
+    com.eid.wedjat.library.GestureAction.TABS -> "▢"
+    com.eid.wedjat.library.GestureAction.SEARCH -> "⌕"
+    com.eid.wedjat.library.GestureAction.RELOAD -> "↻"
+    com.eid.wedjat.library.GestureAction.NEW_TAB -> "＋"
+    com.eid.wedjat.library.GestureAction.CLOSE_TAB -> "×"
+    com.eid.wedjat.library.GestureAction.SCROLL_TOP -> "⇡"
+    com.eid.wedjat.library.GestureAction.SCROLL_BOTTOM -> "⇣"
+}
+
 @Composable
 private fun CircleButton(
     onClick: () -> Unit,
     enabled: Boolean,
     palette: WedjatColors,
+    size: androidx.compose.ui.unit.Dp = Metrics.Button,
     content: @Composable (Color) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -548,7 +706,7 @@ private fun CircleButton(
     val tint = if (enabled) palette.ink else palette.ink.copy(alpha = 0.28f)
     Box(
         modifier = Modifier
-            .size(Metrics.Button)
+            .size(size)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale

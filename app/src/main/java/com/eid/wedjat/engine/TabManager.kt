@@ -3,8 +3,11 @@ package com.eid.wedjat.engine
 import android.content.Context
 import android.util.Log
 import com.eid.wedjat.core.SettingsStore
+import com.eid.wedjat.library.BurnBook
+import com.eid.wedjat.library.BurnTabs
 import com.eid.wedjat.library.HistoryItem
 import com.eid.wedjat.library.HistoryStore
+import com.eid.wedjat.library.SmartBack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +32,8 @@ data class Tab(
     val scrollY: Int = 0,
     val pinned: Boolean = false,
     val groupId: String? = null,
+    /** A burn tab: its own jar, emptied when the tab closes. */
+    val burn: Boolean = false,
 )
 
 data class TabGroup(
@@ -70,6 +75,7 @@ class TabManager(
     private val privacy: PrivacySettings,
     private val history: HistoryStore,
     private val persistence: TabPersistence = TabPersistence.None,
+    private val burnBook: BurnBook = BurnBook.None,
 ) {
 
     /** Set by the container: lets the vault see each new session's form fields. */
@@ -110,6 +116,13 @@ class TabManager(
 
     private val closedStack = ArrayDeque<Tab>()
 
+    /**
+     * Each tab's back-forward list, as GeckoView reports it. The smart back button reads
+     * the active tab's list to find the last page on the same site.
+     */
+    private val sessionHistory = mutableMapOf<String, List<SmartBack.Entry>>()
+    private val sessionIndex = mutableMapOf<String, Int>()
+
     fun onExtensionReady(extension: WebExtension) {
         ublock = extension
         live.forEach { (id, session) -> counter.attach(id, session, extension) }
@@ -129,11 +142,12 @@ class TabManager(
         background: Boolean = false,
         groupId: String? = null,
         privateMode: Boolean = false,
+        burn: Boolean = false,
     ): String {
         val id = "tab-" + seq.getAndIncrement()
-        _tabs.update { it + Tab(id = id, url = url.orEmpty(), groupId = groupId) }
+        _tabs.update { it + Tab(id = id, url = url.orEmpty(), groupId = groupId, burn = burn) }
         ensureRoom(keep = if (background) _activeId.value else id)
-        val session = openSession(id, url, relaxed, privateMode)
+        val session = openSession(id, url, relaxed, privateMode, burn)
         if (session == null) {
             _tabs.update { list -> list.map { if (it.id == id) it.copy(live = false) else it } }
         }
@@ -154,7 +168,7 @@ class TabManager(
         _activeId.value = tabId
         lastUsed[tabId] = touch.getAndIncrement()
         if (tabId !in live) {
-            val session = openSession(tabId, tab.url.ifBlank { null }, relaxed = false)
+            val session = openSession(tabId, tab.url.ifBlank { null }, relaxed = false, burn = tab.burn)
             if (session != null) {
                 restoreScroll(tabId, tab.scrollY)
                 _tabs.update { list -> list.map { if (it.id == tabId) it.copy(live = true) else it } }
@@ -168,6 +182,7 @@ class TabManager(
 
     fun close(tabId: String) {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        if (tab.burn) wipeBurn(tabId)
         rememberClosed(tab)
         dropSession(tabId)
         _tabs.update { list -> list.filterNot { it.id == tabId } }
@@ -321,6 +336,93 @@ class TabManager(
     fun goForward(tabId: String) = live[tabId]?.goForward() ?: Unit
     fun reload(tabId: String) = live[tabId]?.reload() ?: Unit
 
+    /**
+     * Back, with the smart button's rule: jump to the nearest earlier page on the same
+     * site when there is one, otherwise take a single step.
+     */
+    fun smartBack(tabId: String, smart: Boolean = true): Boolean {
+        val session = live[tabId] ?: return false
+        val current = sessionIndex[tabId] ?: -1
+        if (smart && current >= 0) {
+            val target = SmartBack.target(sessionHistory[tabId].orEmpty(), current)
+            if (target != null) {
+                val jumped = runCatching { session.gotoHistoryIndex(target) }.isSuccess
+                if (jumped) return true
+            }
+        }
+        return runCatching { session.goBack(); true }.getOrDefault(false)
+    }
+
+    /** The page the smart back button would land on, or null when it would step once. */
+    fun smartBackTarget(tabId: String): Int? =
+        SmartBack.target(sessionHistory[tabId].orEmpty(), sessionIndex[tabId] ?: -1)
+
+    /** The tab's back-forward list, as last reported by GeckoView. */
+    fun historyFor(tabId: String): List<SmartBack.Entry> = sessionHistory[tabId].orEmpty()
+
+    /* ------------------------------ burn tabs ------------------------------ */
+
+    /**
+     * Empties a burn tab's jar and strikes it off the leftover list. GeckoView clears a
+     * jar by its context id, so this works whether the tab's session is still open or
+     * was dropped when the tab went to the background.
+     */
+    private fun wipeBurn(tabId: String) {
+        val contextId = BurnTabs.contextId(tabId)
+        runCatching { storage.clearDataForSessionContext(contextId) }
+            .onFailure { Log.w(TAG, "could not empty the burn jar for $tabId", it) }
+        burnBook.forget(contextId)
+        Log.i(TAG, "burn tab $tabId wiped")
+    }
+
+    /**
+     * Turns burn mode on or off for a tab. The tab's session is reopened under the other
+     * jar, so what the page had in storage does not follow it across.
+     */
+    fun setBurn(tabId: String, burn: Boolean) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        if (tab.burn == burn) return
+        if (!burn) wipeBurn(tabId)
+        dropSession(tabId, clearCookies = false)
+        update(tabId) { it.copy(burn = burn, live = false) }
+        // The session is opened again when the tab is next selected: a background tab
+        // should not keep a jar alive just because its mode changed.
+        if (_activeId.value == tabId) select(tabId)
+        save()
+    }
+
+    /** Empties one site's jar: its cookies, storage, cache and permissions. */
+    fun clearSiteData(host: String) {
+        if (host.isBlank()) return
+        runCatching {
+            storage.clearDataFromHost(
+                host,
+                org.mozilla.geckoview.StorageController.ClearFlags.COOKIES or
+                    org.mozilla.geckoview.StorageController.ClearFlags.DOM_STORAGES or
+                    org.mozilla.geckoview.StorageController.ClearFlags.AUTH_SESSIONS or
+                    org.mozilla.geckoview.StorageController.ClearFlags.NETWORK_CACHE,
+            )
+        }.onFailure { Log.w(TAG, "could not clear the jar for $host", it) }
+    }
+
+    /**
+     * Empties burn jars left behind by a crash or a kill: a jar on the list was never
+     * emptied, so a throwaway session is opened on its context, cleared and closed.
+     */
+    fun sweepBurnLeftovers() {
+        val pending = burnBook.pending()
+        if (pending.isEmpty()) return
+        pending.forEach { contextId ->
+            val tabId = BurnTabs.tabIdOf(contextId) ?: return@forEach
+            if (live.containsKey(tabId)) return@forEach
+            runCatching {
+                storage.clearDataForSessionContext(contextId)
+                burnBook.forget(contextId)
+                Log.i(TAG, "swept a leftover burn jar ($contextId)")
+            }.onFailure { Log.w(TAG, "could not sweep $contextId", it) }
+        }
+    }
+
     /* ------------------------------ memory ------------------------------ */
 
     /** onTrimMemory: every background session goes, the active one stays. */
@@ -423,7 +525,9 @@ class TabManager(
             val root = JSONObject()
             root.put("active", _activeId.value.orEmpty())
             root.put("tabs", JSONArray().apply {
-                sorted(_tabs.value).forEach { tab ->
+                // A burn tab must not come back after a restart: its jar is emptied
+                // on close, and a restart is a close.
+                sorted(_tabs.value).filterNot { it.burn }.forEach { tab ->
                     put(JSONObject().apply {
                         put("id", tab.id)
                         put("url", tab.url)
@@ -454,12 +558,21 @@ class TabManager(
         url: String?,
         relaxed: Boolean,
         privateMode: Boolean = false,
+        burn: Boolean = false,
     ): GeckoSession? {
         return runCatching {
-            val session = sessions.create(
+            val contextId = when {
+                // A burn tab gets a jar of its own, so emptying it cannot touch
+                // anything else the user is signed in to.
+                burn -> BurnTabs.contextId(tabId)
                 // One context id for every ordinary tab: logins and cookies are the
                 // browser's, not each tab's. Private tabs keep their own jar.
-                contextId = if (privateMode) tabId else sessions.containerFor(url),
+                privateMode -> tabId
+                else -> sessions.containerFor(url)
+            }
+            if (burn) burnBook.remember(contextId)
+            val session = sessions.create(
+                contextId = contextId,
                 allowJavascript = !settings.blockScripts.value,
                 trackingProtection = !relaxed,
                 privateMode = privateMode,
@@ -495,10 +608,15 @@ class TabManager(
                 }
             }
         }
+        sessionHistory.remove(tabId)
+        sessionIndex.remove(tabId)
         counter.forget(tabId)
     }
 
     private fun rememberClosed(tab: Tab) {
+        // A burn tab's data is gone the moment it closes; reopening it would hand back
+        // an empty shell, so it is not offered.
+        if (tab.burn) return
         closedStack.addLast(tab)
         while (closedStack.size > MAX_CLOSED) closedStack.removeFirst()
         _lastClosed.value = tab
@@ -514,6 +632,18 @@ class TabManager(
     }
 
     private fun attach(tabId: String, session: GeckoSession) {
+        session.historyDelegate = object : GeckoSession.HistoryDelegate {
+            override fun onHistoryStateChange(
+                session: GeckoSession,
+                historyList: GeckoSession.HistoryDelegate.HistoryList,
+            ) {
+                sessionHistory[tabId] = historyList.mapIndexed { index, item ->
+                    SmartBack.Entry(index, item.uri.orEmpty())
+                }
+                sessionIndex[tabId] = historyList.currentIndex
+            }
+        }
+
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLoadRequest(
                 session: GeckoSession,

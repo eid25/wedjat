@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,6 +26,7 @@ import com.eid.wedjat.library.Gesture
 import com.eid.wedjat.library.GestureAction
 import com.eid.wedjat.library.GestureBar
 import com.eid.wedjat.library.GestureBarConfig
+import com.eid.wedjat.library.GestureHaptics
 import com.eid.wedjat.ui.theme.Almarai
 
 /**
@@ -38,8 +40,10 @@ internal fun GestureBarView(
     palette: WedjatColors,
     onGesture: (GestureAction) -> Unit,
     modifier: Modifier = Modifier,
+    haptics: Boolean = true,
 ) {
     val threshold = with(LocalDensity.current) { 26.dp.toPx() }
+    val view = LocalView.current
     val left = config.bindings[Gesture.SWIPE_RIGHT]?.label.orEmpty()
     val tap = config.bindings[Gesture.TAP]?.label.orEmpty()
     val right = config.bindings[Gesture.SWIPE_LEFT]?.label.orEmpty()
@@ -66,6 +70,9 @@ internal fun GestureBarView(
                             if (total.x > 0) Gesture.SWIPE_RIGHT else Gesture.SWIPE_LEFT
                         else -> if (total.y > 0) Gesture.SWIPE_DOWN else Gesture.SWIPE_UP
                     }
+                    // Each gesture has its own buzz, so the hand knows which one it
+                    // made before the screen changes.
+                    Haptics.play(view, GestureHaptics.forGesture(gesture, haptics))
                     GestureBar.actionFor(config, gesture)?.let(onGesture)
                 }
             }
