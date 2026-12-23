@@ -2,6 +2,7 @@ package com.eid.wedjat.ui.skin
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +65,23 @@ internal fun DownloadsScreen(
     palette: WedjatColors,
 ) {
     val copy = DownloadText.of(state.lang)
+    val en = state.lang == UiLang.EN
+    var query by remember { mutableStateOf("") }
+    var selectedTag by remember { mutableStateOf<String?>(null) }
+    val allTags = remember(state.rows) { state.rows.flatMap { it.tags }.distinct().sorted() }
+    val matches: (DownloadRow) -> Boolean = { row ->
+        val q = query.trim()
+        val qOk = q.isEmpty() ||
+            row.name.contains(q, ignoreCase = true) ||
+            row.host.contains(q, ignoreCase = true) ||
+            row.tags.any { it.contains(q, ignoreCase = true) }
+        val tagOk = selectedTag == null || selectedTag in row.tags
+        qOk && tagOk
+    }
+    val running = state.running.filter(matches)
+    val stopped = state.stopped.filter(matches)
+    val finished = state.finished.filter(matches)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -113,6 +131,35 @@ internal fun DownloadsScreen(
         ) {
             FolderRow(state, actions, palette)
 
+            Spacer(Modifier.height(10.dp))
+            ModalField(
+                value = query,
+                hint = if (en) "Search downloads or tags…" else "ابحث في التنزيلات أو الوسوم…",
+                palette = palette,
+            ) { query = it }
+            if (allTags.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ActionChip(
+                        label = if (en) "All" else "الكل",
+                        tint = if (selectedTag == null) palette.lapiz else palette.secondary,
+                        palette = palette,
+                    ) { selectedTag = null }
+                    allTags.forEach { tag ->
+                        ActionChip(
+                            label = "#$tag",
+                            tint = if (selectedTag == tag) palette.lapiz else palette.ink,
+                            palette = palette,
+                        ) { selectedTag = if (selectedTag == tag) null else tag }
+                    }
+                }
+            }
+
             if (state.hasPage) {
                 SectionLabel(copy.pageActions, palette)
                 PageActions(state, actions, palette)
@@ -122,17 +169,17 @@ internal fun DownloadsScreen(
                 MessageBanner(text, palette) { actions.clearDownloadsMessage() }
             }
 
-            if (state.running.isNotEmpty()) {
+            if (running.isNotEmpty()) {
                 SectionLabel(copy.groupRunning, palette)
-                state.running.forEach { row -> DownloadLine(row, state, actions, palette) }
+                running.forEach { row -> DownloadLine(row, state, actions, palette) }
             }
 
-            if (state.stopped.isNotEmpty()) {
+            if (stopped.isNotEmpty()) {
                 SectionLabel(copy.groupStopped, palette)
-                state.stopped.forEach { row -> DownloadLine(row, state, actions, palette) }
+                stopped.forEach { row -> DownloadLine(row, state, actions, palette) }
             }
 
-            if (state.finished.isNotEmpty()) {
+            if (finished.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -140,7 +187,7 @@ internal fun DownloadsScreen(
                     Box(Modifier.weight(1f)) { SectionLabel(copy.groupDone, palette) }
                     ActionChip(copy.clearFinished, palette.secondary, palette) { actions.clearFinishedDownloads() }
                 }
-                state.finished.forEach { row -> DownloadLine(row, state, actions, palette) }
+                finished.forEach { row -> DownloadLine(row, state, actions, palette) }
             }
 
             if (state.rows.isEmpty()) {
@@ -275,6 +322,9 @@ private fun DownloadLine(
 ) {
     val copy = DownloadText.of(state.lang)
     val context = LocalContext.current
+    val en = state.lang == UiLang.EN
+    var editingTags by remember(row.id) { mutableStateOf(false) }
+    var tagDraft by remember(row.id, row.tags) { mutableStateOf(row.tags.joinToString(", ")) }
     Column(modifier = Modifier.padding(vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -332,9 +382,46 @@ private fun DownloadLine(
             Spacer(Modifier.height(8.dp))
             ProgressLine(row.percent, palette)
         }
+        if (row.tags.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                row.tags.forEach { tag ->
+                    Text(
+                        text = "#$tag",
+                        color = palette.lapiz,
+                        fontFamily = Almarai,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.5.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.fill)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+        if (editingTags) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.weight(1f)) {
+                    ModalField(tagDraft, if (en) "work, pdf, docs" else "عمل، كتب، صور", palette) { tagDraft = it }
+                }
+                ActionChip(if (en) "Save" else "حفظ", palette.lapiz, palette) {
+                    val parsed = tagDraft.split(",", "،").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    actions.setDownloadTags(row.id, parsed)
+                    editingTags = false
+                }
+            }
+        }
 
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             when {
                 row.active -> {
                     ActionChip(copy.pause, palette.ink, palette) { actions.pauseDownload(row.id) }
@@ -371,6 +458,7 @@ private fun DownloadLine(
                     ActionChip(copy.remove, palette.secondary, palette) { actions.removeDownload(row.id) }
                 }
             }
+            ActionChip(if (en) "Tags" else "وسوم", palette.gold, palette) { editingTags = !editingTags }
         }
     }
 }

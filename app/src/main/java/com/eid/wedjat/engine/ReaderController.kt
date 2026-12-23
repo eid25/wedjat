@@ -193,6 +193,8 @@ class ReaderController(
 
     fun markRead(url: String, read: Boolean) = library.setRead(url, read)
 
+    fun setPageCategory(url: String, category: String) = library.setCategory(url, category)
+
     /* ------------------------------ styling ------------------------------ */
 
     fun setForceDark(enabled: Boolean) {

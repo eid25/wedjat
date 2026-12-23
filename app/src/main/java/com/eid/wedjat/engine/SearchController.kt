@@ -3,6 +3,8 @@ package com.eid.wedjat.engine
 import com.eid.wedjat.library.AddressSuggestions
 import com.eid.wedjat.library.BookmarkStore
 import com.eid.wedjat.library.HistoryStore
+import com.eid.wedjat.library.SearchShortcut
+import com.eid.wedjat.library.SearchShortcuts
 import com.eid.wedjat.library.Suggestion
 import com.eid.wedjat.library.SuggestionKind
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +29,7 @@ data class SearchUi(
     val engines: List<EngineDef> = emptyList(),
     val selectedEngineId: String = "google",
     val suggestionsEnabled: Boolean = true,
+    val localSuggestionsEnabled: Boolean = true,
     val loadingSuggestions: Boolean = false,
     val findOpen: Boolean = false,
     val findQuery: String = "",
@@ -52,6 +55,7 @@ class SearchController(
     private val history: HistoryStore,
     private val bookmarks: BookmarkStore,
     private val scope: CoroutineScope,
+    private val featurePrefs: FeaturePrefs? = null,
     private val navigate: (String) -> Unit,
 ) {
 
@@ -61,6 +65,7 @@ class SearchController(
             selectedEngineId = engines.selectedId.value,
             history = library.searchHistory.value,
             suggestionsEnabled = engines.suggestionsEnabled.value,
+            localSuggestionsEnabled = featurePrefs?.current?.localSuggestionsEnabled ?: true,
         ),
     )
     val state: StateFlow<SearchUi> = _state.asStateFlow()
@@ -72,6 +77,7 @@ class SearchController(
             engines = engines.all,
             selectedEngineId = engines.selectedId.value,
             suggestionsEnabled = engines.suggestionsEnabled.value,
+            localSuggestionsEnabled = featurePrefs?.current?.localSuggestionsEnabled ?: true,
         )
     }
 
@@ -100,15 +106,20 @@ class SearchController(
             return
         }
         val engine = engines.selected()
+        val wantsLocal = featurePrefs?.current?.localSuggestionsEnabled ?: true
         val wantsNetwork = engines.suggestionsEnabled.value && trimmed.length >= 2
         suggestJob = scope.launch {
-            val local = withContext(Dispatchers.IO) {
-                AddressSuggestions.local(
-                    input = trimmed,
-                    bookmarks = bookmarks.bookmarks(trimmed).take(LOCAL_BOOKMARKS),
-                    history = history.suggest(trimmed, HISTORY_CANDIDATES),
-                    now = System.currentTimeMillis(),
-                )
+            val local = if (wantsLocal) {
+                withContext(Dispatchers.IO) {
+                    AddressSuggestions.local(
+                        input = trimmed,
+                        bookmarks = bookmarks.bookmarks(trimmed).take(LOCAL_BOOKMARKS),
+                        history = history.suggest(trimmed, HISTORY_CANDIDATES),
+                        now = System.currentTimeMillis(),
+                    )
+                }
+            } else {
+                emptyList()
             }
             _state.update { it.copy(suggestions = local, loadingSuggestions = wantsNetwork) }
             if (!wantsNetwork) return@launch
@@ -124,8 +135,10 @@ class SearchController(
     fun submit(text: String = _state.value.query) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
-        val target = SearchEngines.resolve(engines.selected(), trimmed)
-        if (!SearchEngines.looksLikeUrl(trimmed) && !trimmed.contains("://")) {
+        val shortcuts: List<SearchShortcut> = featurePrefs?.current?.searchShortcuts ?: SearchShortcuts.defaults
+        val expanded = SearchShortcuts.expand(trimmed, shortcuts)
+        val target = expanded ?: SearchEngines.resolve(engines.selected(), trimmed)
+        if (expanded == null && !SearchEngines.looksLikeUrl(trimmed) && !trimmed.contains("://")) {
             library.recordSearch(trimmed)
         }
         close()
@@ -200,6 +213,12 @@ class SearchController(
         engines.setSuggestionsEnabled(enabled)
         refreshEngines()
         if (!enabled) _state.update { it.copy(suggestions = emptyList()) }
+    }
+
+    fun setLocalSuggestionsEnabled(enabled: Boolean) {
+        featurePrefs?.update { it.copy(localSuggestionsEnabled = enabled) }
+        refreshEngines()
+        setQuery(_state.value.query)
     }
 
     /* --------------------------- find in page --------------------------- */

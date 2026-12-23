@@ -209,11 +209,95 @@
       applyPageStyle(message.settings || {});
       return { applied: true };
     }
+    if (message.cmd === "videoSpeed") {
+      return setVideoSpeed(Number(message.rate) || 1.0);
+    }
+    if (message.cmd === "videoFullscreen") {
+      return enterVideoFullscreen();
+    }
+    if (message.cmd === "videoState") {
+      return getVideoState();
+    }
+    if (message.cmd === "pageText") {
+      return extractPageText();
+    }
     var reader = window.__wedjatReader;
     if (reader && typeof reader[message.cmd] === "function") {
       return reader[message.cmd](message);
     }
     return null;
+  }
+
+  function setVideoSpeed(rate) {
+    var clamped = Math.max(0.25, Math.min(3.0, rate));
+    var videos = document.querySelectorAll("video");
+    var count = 0;
+    videos.forEach(function (v) {
+      try {
+        v.playbackRate = clamped;
+        count++;
+      } catch (e) {}
+    });
+    return { count: count, rate: clamped };
+  }
+
+  function getVideoState() {
+    var videos = document.querySelectorAll("video");
+    var active = null;
+    for (var i = 0; i < videos.length; i++) {
+      if (!videos[i].paused) {
+        active = videos[i];
+        break;
+      }
+    }
+    if (!active && videos.length > 0) active = videos[0];
+    return {
+      count: videos.length,
+      rate: active ? Number(active.playbackRate || 1.0) : 1.0,
+      playing: active ? !active.paused : false
+    };
+  }
+
+  function enterVideoFullscreen() {
+    var videos = document.querySelectorAll("video");
+    if (!videos.length) return { entered: false, reason: "no_video" };
+    var target = videos[0];
+    for (var i = 0; i < videos.length; i++) {
+      if (!videos[i].paused) {
+        target = videos[i];
+        break;
+      }
+    }
+    try {
+      if (typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      if (typeof target.requestFullscreen === "function") {
+        target.requestFullscreen().catch(function () {});
+        return { entered: true };
+      }
+      if (typeof target.mozRequestFullScreen === "function") {
+        target.mozRequestFullScreen();
+        return { entered: true };
+      }
+    } catch (e) {}
+    return { entered: false, reason: "blocked" };
+  }
+
+  function extractPageText() {
+    var sel = "";
+    try {
+      sel = String(window.getSelection ? window.getSelection() : "").trim();
+    } catch (e) {}
+    var bodyText = (document.body && document.body.innerText ? document.body.innerText : "")
+      .replace(/\s+/g, " ")
+      .trim();
+    var text = sel || bodyText.slice(0, 1500);
+    return {
+      title: document.title || "",
+      url: location.href,
+      text: text
+    };
   }
 
   /* Page styling goes through CSSOM: a page's CSP blocks a <style> element and

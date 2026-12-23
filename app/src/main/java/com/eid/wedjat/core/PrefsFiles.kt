@@ -25,6 +25,12 @@ object PrefsFiles {
     /** Containers, gesture bar, vault timeout, clipboard timeout, lookalike warning. */
     const val BATCH_ONE = "wedjat_batch1"
 
+    /** New feature settings: themes, toolbar, profiles, HTTPS-only, focus mode, shortcuts, sync. */
+    const val FEATURES = "wedjat_features"
+
+    /** Per-page user notes keyed by clean URL. */
+    const val NOTES = "wedjat_notes"
+
     /** Names older versions wrote. Kept so a backup made by one of them still restores. */
     const val BOOKMARKS = "wedjat_bookmarks"
     const val CAPSULE = "wedjat_capsule"
@@ -50,6 +56,8 @@ object PrefsFiles {
         PRIVACY,
         READER,
         BATCH_ONE,
+        FEATURES,
+        NOTES,
         BOOKMARKS,
         CAPSULE,
         EXT_SITES,

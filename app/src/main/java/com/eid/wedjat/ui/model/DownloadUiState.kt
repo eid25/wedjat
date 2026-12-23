@@ -21,6 +21,8 @@ data class DownloadRow(
     val kind: DownloadKind = DownloadKind.FILE,
     val error: String? = null,
     val saved: Boolean = false,
+    val folder: String = "Wedjat",
+    val tags: List<String> = emptyList(),
 ) {
     /** 0..100, or -1 while the size is unknown. */
     val percent: Int

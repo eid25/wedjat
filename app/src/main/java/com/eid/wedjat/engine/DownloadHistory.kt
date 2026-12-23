@@ -34,6 +34,8 @@ object DownloadHistory {
         "lastModified" to item.lastModified.orEmpty(),
         "startedAt" to item.startedAt.toString(),
         "endedAt" to (item.endedAt ?: 0L).toString(),
+        "folder" to item.folder,
+        "tags" to item.tags.joinToString(","),
     )
 
     /** The list a store holds, with anything unreadable falling back to a paused row. */
@@ -59,6 +61,8 @@ object DownloadHistory {
             lastModified = record["lastModified"].orEmpty().ifBlank { null },
             startedAt = record["startedAt"]?.toLongOrNull() ?: now,
             endedAt = (record["endedAt"]?.toLongOrNull() ?: 0L).takeIf { it > 0 },
+            folder = record["folder"].orEmpty().ifBlank { "Wedjat" },
+            tags = record["tags"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
         )
     }
 

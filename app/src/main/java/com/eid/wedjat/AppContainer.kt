@@ -11,15 +11,19 @@ import com.eid.wedjat.engine.DownloadManager
 import com.eid.wedjat.engine.EngineProvider
 import com.eid.wedjat.engine.EngineStore
 import com.eid.wedjat.engine.ExtensionManager
+import com.eid.wedjat.engine.FeaturePrefs
 import com.eid.wedjat.engine.Notifications
+import com.eid.wedjat.engine.PageNotesStore
 import com.eid.wedjat.engine.PrefsTabPersistence
 import com.eid.wedjat.engine.PrivacySettings
 import com.eid.wedjat.engine.ReaderController
 import com.eid.wedjat.engine.ReadingLibrary
 import com.eid.wedjat.engine.SearchController
 import com.eid.wedjat.engine.SessionFactory
+import com.eid.wedjat.engine.SitePermissionsStore
 import com.eid.wedjat.engine.SqliteBookmarkDao
 import com.eid.wedjat.engine.SqliteHistoryDao
+import com.eid.wedjat.engine.SyncManager
 import com.eid.wedjat.engine.TabManager
 import com.eid.wedjat.engine.WedjatLibraryDb
 import com.eid.wedjat.library.BookmarkStore
@@ -31,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.mozilla.geckoview.GeckoWebExecutor
 import org.mozilla.geckoview.WebNotification
 import org.mozilla.geckoview.WebNotificationDelegate
 import java.util.concurrent.atomic.AtomicInteger
@@ -58,6 +63,9 @@ class AppContainer(context: Context) {
 
     /** First feature batch: containers, gestures, vault lock, clipboard. Own prefs file. */
     val batch = com.eid.wedjat.core.BatchOneSettings(appContext)
+    val featurePrefs = FeaturePrefs(appContext)
+    val sitePermissions = SitePermissionsStore(appContext)
+    val pageNotes = PageNotesStore(appContext)
     val language = LanguageStore()
     val engine = EngineProvider(appContext) { settings.forceDark.value }
     val counter = AdBlockCounter(appContext)
@@ -75,7 +83,8 @@ class AppContainer(context: Context) {
     val history = HistoryStore(SqliteHistoryDao(libraryDb))
     val bookmarks = BookmarkStore(SqliteBookmarkDao(libraryDb))
 
-    private val downloads = DownloadManager(appContext, scope, companion)
+    private val webExecutor: GeckoWebExecutor by lazy { GeckoWebExecutor(engine.runtime) }
+    private val downloads = DownloadManager(appContext, scope, companion) { webExecutor }
     val tabs = TabManager(
         appContext = appContext,
         sessions = SessionFactory(engine) { batch.containers.value },
@@ -87,7 +96,11 @@ class AppContainer(context: Context) {
         privacy = privacy,
         history = history,
         persistence = PrefsTabPersistence(appContext),
+        featurePrefs = featurePrefs,
+        sitePermissions = sitePermissions,
+        pageNotes = pageNotes,
     )
+    val syncManager = SyncManager(tabs, bookmarks, history)
 
     val vault = com.eid.wedjat.engine.PasswordVault(appContext)
     val vaultAutofill = com.eid.wedjat.engine.VaultAutofill(vault)
@@ -98,7 +111,16 @@ class AppContainer(context: Context) {
     private val library = ReadingLibrary(appContext)
     private val engines = EngineStore(appContext)
     private val reader = ReaderController(appContext, tabs, companion, library, scope)
-    private val search = SearchController(tabs, library, engines, companion, history, bookmarks, scope) { url ->
+    private val search = SearchController(
+        tabs = tabs,
+        library = library,
+        engines = engines,
+        companion = companion,
+        history = history,
+        bookmarks = bookmarks,
+        scope = scope,
+        featurePrefs = featurePrefs,
+    ) { url ->
         tabs.activeId.value?.let { tabs.navigate(it, url) }
     }
 
@@ -123,6 +145,11 @@ class AppContainer(context: Context) {
         language = language,
         history = history,
         bookmarks = bookmarks,
+        featurePrefs = featurePrefs,
+        sitePermissions = sitePermissions,
+        pageNotes = pageNotes,
+        syncManager = syncManager,
+        companion = companion,
         scope = scope,
     )
 
@@ -148,6 +175,10 @@ class AppContainer(context: Context) {
         Notifications.ensureChannels(appContext, language.lang.value)
         engine.runtime.setWebNotificationDelegate(object : WebNotificationDelegate {
             override fun onShowNotification(notification: WebNotification) {
+                if (featurePrefs.current.isFocusActive()) {
+                    notification.dismiss()
+                    return
+                }
                 notification.show()
                 Notifications.webNotification(
                     appContext,
@@ -174,10 +205,12 @@ class AppContainer(context: Context) {
                 _boot.value = Boot.Ready(ublock.metaData.version)
                 Log.i(WedjatApp.TAG, "uBlock Origin ready: ${ublock.metaData.version}")
                 if (!tabs.restore()) tabs.newTab(HOME_URL)
+                presenter.onTabsReady()
             } catch (t: Throwable) {
                 Log.e(WedjatApp.TAG, "boot failed", t)
                 _boot.value = Boot.Failed(t.message ?: t::class.java.simpleName)
                 runCatching { tabs.newTab(HOME_URL) }
+                presenter.onTabsReady()
             }
         }
     }

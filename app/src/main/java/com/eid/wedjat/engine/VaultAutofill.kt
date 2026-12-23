@@ -1,6 +1,7 @@
 package com.eid.wedjat.engine
 
 import android.util.SparseArray
+import com.eid.wedjat.library.HostMatch
 import org.mozilla.geckoview.Autofill
 import org.mozilla.geckoview.GeckoSession
 
@@ -51,18 +52,24 @@ class VaultAutofill(private val vault: PasswordVault) {
                 node: Autofill.Node,
                 data: Autofill.NodeData,
             ) {
-                val auto = session.autofillSession ?: return
+                val auto = session.autofillSession
+                val committedHost = HostMatch.normalize(node.domain)
                 var username = ""
                 var password = ""
-                var host: String? = null
-                walk(auto.root) { current ->
+                var host: String? = committedHost
+                walk(auto.root, inheritedDomain = null) { current, effectiveDomain ->
+                    val nodeHost = HostMatch.normalize(effectiveDomain)
+                    // Do not mix credentials across frames from different origins.
+                    if (committedHost != null && nodeHost != null && !HostMatch.covers(nodeHost, committedHost)) {
+                        return@walk
+                    }
                     val hint = current.hint
-                    val value = auto.dataFor(current)?.value.orEmpty()
+                    val value = auto.dataFor(current).value.orEmpty()
                     when (hint) {
                         Autofill.Hint.PASSWORD -> password = value
                         Autofill.Hint.USERNAME, Autofill.Hint.EMAIL_ADDRESS -> username = value
                     }
-                    if (host == null) host = PrivacySettings.normalizeHost(current.domain)
+                    if (host == null) host = nodeHost
                 }
                 if (password.isBlank()) return
                 val clean = host ?: return
@@ -79,10 +86,14 @@ class VaultAutofill(private val vault: PasswordVault) {
     /** Fills the entry's username and password into the form that is open now. */
     fun fill(tabSession: GeckoSession?, entry: VaultEntry) {
         val session = tabSession ?: return
-        val auto = session.autofillSession ?: return
+        val entryHost = HostMatch.normalize(entry.host) ?: return
+        val auto = session.autofillSession
         val values = SparseArray<CharSequence>()
-        walk(auto.root) { node ->
-            val id = auto.dataFor(node)?.id ?: return@walk
+        walk(auto.root, inheritedDomain = null) { node, effectiveDomain ->
+            val nodeHost = HostMatch.normalize(effectiveDomain) ?: return@walk
+            // Never fill credentials into a cross-origin iframe embedded in the page.
+            if (!HostMatch.covers(nodeHost, entryHost)) return@walk
+            val id = auto.dataFor(node).id
             when (node.hint) {
                 Autofill.Hint.PASSWORD -> values.put(id, entry.password)
                 Autofill.Hint.USERNAME, Autofill.Hint.EMAIL_ADDRESS -> values.put(id, entry.username)
@@ -95,21 +106,10 @@ class VaultAutofill(private val vault: PasswordVault) {
 
     /** Called when the person accepts "save this login". */
     suspend fun save(host: String, username: String, password: String) {
-        val existing = vault.forHost(host).firstOrNull { it.username.equals(username, true) }
-        if (existing != null) {
-            vault.update(existing.copy(password = password, updatedAt = System.currentTimeMillis()))
-            onSaved?.invoke("الباسورد اتحدّث في الخزنة")
-        } else {
-            vault.add(
-                VaultEntry(
-                    id = "",
-                    title = host,
-                    username = username,
-                    password = password,
-                    url = "https://$host",
-                ),
-            )
-            onSaved?.invoke("الباسورد اتحفظ في الخزنة")
+        when (vault.saveForHost(host, username, password)) {
+            true -> onSaved?.invoke("الباسورد اتحدّث في الخزنة")
+            false -> onSaved?.invoke("الباسورد اتحفظ في الخزنة")
+            null -> onSaved?.invoke("تعذر حفظ الباسورد في الخزنة")
         }
     }
 
@@ -118,9 +118,14 @@ class VaultAutofill(private val vault: PasswordVault) {
         else -> false
     }
 
-    private fun walk(node: Autofill.Node?, block: (Autofill.Node) -> Unit) {
+    private fun walk(
+        node: Autofill.Node?,
+        inheritedDomain: String?,
+        block: (Autofill.Node, String?) -> Unit,
+    ) {
         if (node == null) return
-        block(node)
-        node.children.forEach { walk(it, block) }
+        val effectiveDomain = node.domain.takeIf { it.isNotBlank() } ?: inheritedDomain
+        block(node, effectiveDomain)
+        node.children.forEach { walk(it, effectiveDomain, block) }
     }
 }

@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,6 +59,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -68,6 +72,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eid.wedjat.library.SuggestionKind
+import com.eid.wedjat.library.BackgroundPreset
+import com.eid.wedjat.library.ToolbarAction
+import com.eid.wedjat.core.UiLang
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.BrowserTab
 import com.eid.wedjat.ui.model.BrowserUiState
@@ -88,9 +95,13 @@ fun WedjatSkin(
     state: BrowserUiState,
     actions: BrowserActions,
     engine: @Composable (Modifier) -> Unit,
+    splitEngine: (@Composable (Modifier) -> Unit)? = null,
     extensionPrompt: com.eid.wedjat.engine.ExtensionPermissionRequest? = null,
 ) {
-    val palette = WedjatColors.of(isDark())
+    val palette = WedjatColors.of(isDark(), state.featureSettings.backgroundPreset)
+    val en = state.lang == UiLang.EN
+    var activeModal by remember { mutableStateOf<FeatureModal?>(null) }
+
     if (extensionPrompt != null) {
         ExtensionPermissionDialog(
             request = extensionPrompt,
@@ -103,9 +114,46 @@ fun WedjatSkin(
         VaultLockPrompt(actions = actions, palette = palette)
         return
     }
+    if (state.privateLockPrompt) {
+        PrivateLockPrompt(en = en, actions = actions, palette = palette)
+        return
+    }
+    state.httpsWarning?.let { warning ->
+        HttpsWarningDialog(
+            warning = warning,
+            en = en,
+            palette = palette,
+            onAllow = { actions.allowHttpsWarning() },
+            onDismiss = { actions.dismissHttpsWarning() },
+        )
+    }
+    state.qrPreview?.let { preview ->
+        QrPreviewDialog(
+            preview = preview,
+            en = en,
+            palette = palette,
+            onOpen = { actions.confirmQrOpen() },
+            onDismiss = { actions.dismissQrPreview() },
+        )
+    }
     when (state.screen) {
         Screen.SETTINGS -> {
-            SettingsScreen(state = state, actions = actions, palette = palette)
+            SettingsScreen(
+                state = state,
+                actions = actions,
+                palette = palette,
+                onOpenModal = { activeModal = it },
+            )
+            activeModal?.let { modal ->
+                FeatureModalSheet(
+                    modal = modal,
+                    state = state,
+                    actions = actions,
+                    palette = palette,
+                    onOpenModal = { activeModal = it },
+                    onDismiss = { activeModal = null },
+                )
+            }
             return
         }
         Screen.DOWNLOADS -> {
@@ -113,7 +161,23 @@ fun WedjatSkin(
             return
         }
         Screen.VAULT -> {
-            VaultScreen(state = state.vault, actions = actions, palette = palette, lang = state.lang)
+            VaultScreen(
+                state = state.vault,
+                actions = actions,
+                palette = palette,
+                lang = state.lang,
+                onOpenEncryptedBackup = { activeModal = FeatureModal.VAULT_BACKUP },
+            )
+            activeModal?.let { modal ->
+                FeatureModalSheet(
+                    modal = modal,
+                    state = state,
+                    actions = actions,
+                    palette = palette,
+                    onOpenModal = { activeModal = it },
+                    onDismiss = { activeModal = null },
+                )
+            }
             return
         }
         Screen.PRIVACY -> {
@@ -127,6 +191,16 @@ fun WedjatSkin(
                 onResume = { actions.resumeCurrentSite() },
                 onReset = { actions.resetPrivacyNumbers() },
                 onBack = { actions.closePrivacy() },
+                sitePermissions = state.sitePermissions,
+                httpsOnly = state.featureSettings.httpsOnly,
+                hideRecents = state.featureSettings.hideRecents,
+                en = en,
+                onSetHttpsOnly = { actions.setHttpsOnly(it) },
+                onSetHideRecents = { actions.setHideRecents(it) },
+                onClearSiteData = { host -> actions.clearSiteData(host) },
+                onSetSitePermission = { host, kind, decision, duration ->
+                    actions.setSitePermission(host, kind, decision, duration)
+                },
             )
             return
         }
@@ -162,9 +236,66 @@ fun WedjatSkin(
                     translationY = pageLift.toPx()
                 },
         ) {
-            // The page sits below the status bar: a site header drawn under the
-            // clock and the battery reads as a broken layout, not as edge-to-edge.
-            engine(Modifier.fillMaxSize().statusBarsPadding())
+            Row(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                if (state.featureSettings.verticalTabs && !state.showStartScreen && !state.reader.visible) {
+                    VerticalTabsRail(state = state, actions = actions, palette = palette)
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    val split = state.splitTab
+                    if (split != null && splitEngine != null) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                engine(Modifier.fillMaxSize())
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(34.dp)
+                                    .background(palette.glassStrong)
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = hostOf(split.url).ifBlank { split.title },
+                                    color = palette.ink,
+                                    fontFamily = Almarai,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = if (en) "Swap" else "تبديل",
+                                    color = palette.lapiz,
+                                    fontFamily = Almarai,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.clickable { actions.swapSplitTabs() }.padding(horizontal = 6.dp),
+                                )
+                                Text(
+                                    text = "×",
+                                    color = palette.secondary,
+                                    fontFamily = Almarai,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp,
+                                    modifier = Modifier.clickable { actions.setSplitTab(null) }.padding(horizontal = 6.dp),
+                                )
+                            }
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                splitEngine(Modifier.fillMaxSize())
+                            }
+                        }
+                    } else {
+                        engine(Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+
+        if (state.showStartScreen && !state.reader.visible) {
+            StartScreen(state = state, actions = actions, palette = palette)
         }
 
         PageProgressBar(
@@ -180,6 +311,7 @@ fun WedjatSkin(
                 state = state,
                 actions = actions,
                 palette = palette,
+                onOpenModal = { activeModal = it },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
             if (state.gestureBar.enabled) {
@@ -207,14 +339,126 @@ fun WedjatSkin(
             )
         }
 
+        state.clipboardOffer?.let { offer ->
+            ClipboardOfferBanner(
+                offer = offer,
+                en = en,
+                palette = palette,
+                onOpen = { actions.openClipboardOffer() },
+                onDismiss = { actions.dismissClipboardOffer() },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+
+        state.message?.let { toast ->
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(palette.glassStrong)
+                    .clickable { actions.clearMessage() }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = toast,
+                    color = palette.ink,
+                    fontFamily = Almarai,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(8.dp))
+                CloseGlyph(palette.secondary, 10.dp)
+            }
+        }
+
         if (state.search.findOpen) {
             Box(Modifier.align(Alignment.TopCenter)) { FindBar(state, actions, palette) }
         }
         if (state.search.open) {
-            SearchOverlay(state = state, actions = actions, palette = palette)
+            SearchOverlay(
+                state = state,
+                actions = actions,
+                palette = palette,
+                onQr = {
+                    actions.closeSearch()
+                    actions.openQrScanner()
+                },
+            )
         }
         if (state.search.imagesOpen) {
             ImageSearchSheet(state = state, actions = actions, palette = palette)
+        }
+        activeModal?.let { modal ->
+            FeatureModalSheet(
+                modal = modal,
+                state = state,
+                actions = actions,
+                palette = palette,
+                onOpenModal = { activeModal = it },
+                onDismiss = { activeModal = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerticalTabsRail(
+    state: BrowserUiState,
+    actions: BrowserActions,
+    palette: WedjatColors,
+) {
+    Column(
+        modifier = Modifier
+            .width(54.dp)
+            .fillMaxHeight()
+            .background(palette.glassStrong)
+            .padding(vertical = 8.dp, horizontal = 6.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(palette.lapiz)
+                .clickable { actions.newTab() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("+", color = Color.White, fontFamily = Almarai, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+        }
+        state.tabs.forEach { tab ->
+            val active = tab.id == state.activeTabId
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        when {
+                            active -> palette.ink
+                            tab.privateMode -> palette.gold.copy(alpha = 0.25f)
+                            else -> palette.fill
+                        },
+                    )
+                    .clickable { actions.selectTab(tab.id) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = hostOf(tab.url).take(2).uppercase().ifBlank { "•" },
+                    color = if (active) palette.ground else palette.ink,
+                    fontFamily = Almarai,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -229,6 +473,7 @@ private fun Capsule(
     state: BrowserUiState,
     actions: BrowserActions,
     palette: WedjatColors,
+    onOpenModal: (FeatureModal) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var mode by remember { mutableStateOf(Mode.COMPACT) }
@@ -268,8 +513,56 @@ private fun Capsule(
     )
 
     val shape = RoundedCornerShape(Metrics.CapsuleRadius)
+    val en = state.lang == UiLang.EN
+    val extraToolbar = state.featureSettings.toolbarActions.filterNot {
+        it == ToolbarAction.BACK || it == ToolbarAction.TABS || it == ToolbarAction.MENU
+    }
 
     Box(modifier = modifier.fillMaxWidth().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+        if (mode == Mode.COMPACT && extraToolbar.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Metrics.CapsuleSideInset, vertical = 4.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                extraToolbar.forEach { tool ->
+                    Text(
+                        text = if (en) tool.labelEn else tool.labelAr,
+                        color = palette.ink,
+                        fontFamily = Almarai,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.5.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.glassStrong)
+                            .clickable {
+                                when (tool) {
+                                    ToolbarAction.FORWARD -> actions.forward()
+                                    ToolbarAction.HOME -> actions.openStartScreen()
+                                    ToolbarAction.SEARCH -> actions.openSearch()
+                                    ToolbarAction.BOOKMARKS -> actions.openBookmarks()
+                                    ToolbarAction.SHARE -> onOpenModal(FeatureModal.SHARE)
+                                    ToolbarAction.PRIVATE -> actions.newPrivateTab(null)
+                                    ToolbarAction.READER -> actions.openReader()
+                                    ToolbarAction.QR -> actions.openQrScanner()
+                                    ToolbarAction.SPLIT -> {
+                                        val other = state.tabs.firstOrNull { it.id != state.activeTabId }
+                                        actions.setSplitTab(if (state.splitTabId != null) null else other?.id)
+                                    }
+                                    ToolbarAction.NOTES -> onOpenModal(FeatureModal.NOTES)
+                                    ToolbarAction.BACK -> actions.back()
+                                    ToolbarAction.TABS -> actions.openTabs()
+                                    ToolbarAction.MENU -> Unit
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+        }
         Row(
             modifier = Modifier
                 .padding(
@@ -291,6 +584,17 @@ private fun Capsule(
                 )
                 .clip(shape)
                 .background(palette.glassStrong)
+                .pointerInput(state.tabs.size, state.activeTabId) {
+                    var dragTotal = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragTotal = 0f },
+                        onHorizontalDrag = { _, dragAmount -> dragTotal += dragAmount },
+                        onDragEnd = {
+                            if (dragTotal > 72f) actions.selectAdjacentTab(-1)
+                            else if (dragTotal < -72f) actions.selectAdjacentTab(1)
+                        },
+                    )
+                }
                 .padding(start = Metrics.PadStart, end = Metrics.PadEnd),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Metrics.Gap),
@@ -344,7 +648,8 @@ private fun Capsule(
                 )
             }
 
-            MenuButton(state = state, palette = palette, actions = actions)
+            MenuButton(state = state, palette = palette, actions = actions, onOpenModal = onOpenModal)
+        }
         }
 
         if (mode == Mode.EDITING && state.search.suggestions.isNotEmpty()) {
@@ -449,8 +754,15 @@ private fun DomainBlock(
                     ),
             )
             Spacer(Modifier.width(5.dp))
+            val isPrivate = state.activeTab?.privateMode == true
+            val isFocus = state.featureSettings.isFocusActive()
+            val subtitle = buildString {
+                if (isPrivate) append("خاص · ")
+                if (isFocus) append("تركيز · ")
+                append(if (state.blockingEnabled) "الحجب شغّال" else "الحجب مقفول")
+            }
             Text(
-                text = if (state.blockingEnabled) "الحجب شغّال" else "الحجب مقفول",
+                text = subtitle,
                 color = palette.secondary,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Bold,
@@ -568,7 +880,12 @@ private fun CircleButton(
 }
 
 @Composable
-private fun MenuButton(state: BrowserUiState, palette: WedjatColors, actions: BrowserActions) {
+private fun MenuButton(
+    state: BrowserUiState,
+    palette: WedjatColors,
+    actions: BrowserActions,
+    onOpenModal: (FeatureModal) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         CircleButton(onClick = { open = true }, enabled = true, palette = palette) { tint ->
@@ -669,6 +986,97 @@ private fun MenuButton(state: BrowserUiState, palette: WedjatColors, actions: Br
                 onClick = {
                     open = false
                     actions.newTab()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("تبويب خاص", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.newPrivateTab(null)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("صفحة البداية", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openStartScreen()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("مشاركة ذكية", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    onOpenModal(FeatureModal.SHARE)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("تحكم الفيديو و PiP", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    onOpenModal(FeatureModal.VIDEO)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("ملاحظات الصفحة", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    onOpenModal(FeatureModal.NOTES)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("وضع التركيز", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    onOpenModal(FeatureModal.FOCUS)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("أذونات وبيانات الموقع", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    onOpenModal(FeatureModal.SITE_PERMISSIONS)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("سجل هذا التبويب", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    onOpenModal(FeatureModal.TAB_HISTORY)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("مسح رمز QR", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openQrScanner()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("إرسال التبويب لجهاز آخر", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    onOpenModal(FeatureModal.SEND_TAB)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("مزامنة مشفرة", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    onOpenModal(FeatureModal.SYNC)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("تخصيص شريط الأدوات", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    onOpenModal(FeatureModal.TOOLBAR)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("خزنة الباسوردات", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openVault()
                 },
             )
         }
@@ -802,32 +1210,36 @@ internal data class WedjatColors(
     val shadow: Color,
 ) {
     companion object {
-        fun of(dark: Boolean): WedjatColors = if (dark) {
-            WedjatColors(
-                ground = Color(0xFF07080B),
-                ink = Color(0xFFF2F5F9),
-                secondary = Color(0xFF8790A0),
-                lapiz = Color(0xFF8492FF),
-                gold = Color(0xFFFFC24B),
-                turquoise = Color(0xFF31DACA),
-                glass = Color(0x851A1E25),
-                glassStrong = Color(0xF21A1E25),
-                fill = Color(0x0FFFFFFF),
-                shadow = Color(0x8C000000),
-            )
-        } else {
-            WedjatColors(
-                ground = Color(0xFFF6F3EC),
-                ink = Color(0xFF0E1116),
-                secondary = Color(0xFF727A86),
-                lapiz = Color(0xFF2B3FD6),
-                gold = Color(0xFFD08F14),
-                turquoise = Color(0xFF00A094),
-                glass = Color(0x99FFFFFF),
-                glassStrong = Color(0xF7F6F3EC),
-                fill = Color(0x73FFFFFF),
-                shadow = Color(0x29181A20),
-            )
+        fun of(dark: Boolean, presetId: String = BackgroundPreset.DEFAULT.id): WedjatColors {
+            val preset = BackgroundPreset.fromId(presetId)
+            val useCustom = preset != BackgroundPreset.DEFAULT
+            return if (dark) {
+                WedjatColors(
+                    ground = if (useCustom) Color(preset.darkGround) else Color(0xFF07080B),
+                    ink = Color(0xFFF2F5F9),
+                    secondary = Color(0xFF8790A0),
+                    lapiz = Color(0xFF8492FF),
+                    gold = Color(0xFFFFC24B),
+                    turquoise = Color(0xFF31DACA),
+                    glass = Color(0x851A1E25),
+                    glassStrong = if (useCustom) Color(preset.darkFill).copy(alpha = 0.96f) else Color(0xF21A1E25),
+                    fill = if (useCustom) Color(preset.darkFill) else Color(0x0FFFFFFF),
+                    shadow = Color(0x8C000000),
+                )
+            } else {
+                WedjatColors(
+                    ground = if (useCustom) Color(preset.lightGround) else Color(0xFFF6F3EC),
+                    ink = Color(0xFF0E1116),
+                    secondary = Color(0xFF727A86),
+                    lapiz = Color(0xFF2B3FD6),
+                    gold = Color(0xFFD08F14),
+                    turquoise = Color(0xFF00A094),
+                    glass = Color(0x99FFFFFF),
+                    glassStrong = if (useCustom) Color(preset.lightGround).copy(alpha = 0.97f) else Color(0xF7F6F3EC),
+                    fill = if (useCustom) Color(preset.lightFill) else Color(0x73FFFFFF),
+                    shadow = Color(0x29181A20),
+                )
+            }
         }
     }
 }

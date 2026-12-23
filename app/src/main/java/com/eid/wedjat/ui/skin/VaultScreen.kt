@@ -54,6 +54,7 @@ internal fun VaultScreen(
     actions: BrowserActions,
     palette: WedjatColors,
     lang: UiLang,
+    onOpenEncryptedBackup: () -> Unit = {},
 ) {
     val en = lang == UiLang.EN
     var adding by remember { mutableStateOf(false) }
@@ -123,6 +124,7 @@ internal fun VaultScreen(
                 SmallPill(if (en) "Add" else "أضف", palette) { adding = !adding }
                 SmallPill(if (en) "Export" else "صدّر", palette) { confirmExport = true }
                 SmallPill(if (en) "Import" else "استورد", palette) { actions.vaultImport() }
+                SmallPill(if (en) "Encrypted" else "مشفر", palette) { onOpenEncryptedBackup() }
             }
             Spacer(Modifier.height(10.dp))
 

@@ -2,6 +2,7 @@ package com.eid.wedjat.ui.skin
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eid.wedjat.core.SearchEngine
 import com.eid.wedjat.core.UiLang
+import com.eid.wedjat.library.BackgroundPreset
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.BrowserUiState
 import com.eid.wedjat.ui.model.ExtensionUi
@@ -55,6 +57,7 @@ internal fun SettingsScreen(
     state: BrowserUiState,
     actions: BrowserActions,
     palette: WedjatColors,
+    onOpenModal: (FeatureModal) -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -247,11 +250,180 @@ internal fun SettingsScreen(
             }
 
             BatchOneSettingsSection(state = state, actions = actions, palette = palette)
+            FiftyFeaturesSettingsSection(
+                state = state,
+                actions = actions,
+                palette = palette,
+                onOpenModal = onOpenModal,
+            )
 
             SectionLabel("النسخة الاحتياطية", palette)
             BackupPanel(palette)
 
             Spacer(Modifier.height(40.dp))
+        }
+    }
+}
+
+@Composable
+private fun FiftyFeaturesSettingsSection(
+    state: BrowserUiState,
+    actions: BrowserActions,
+    palette: WedjatColors,
+    onOpenModal: (FeatureModal) -> Unit,
+) {
+    val en = state.lang == UiLang.EN
+    val fs = state.featureSettings
+    var addingShortcut by remember { mutableStateOf(false) }
+    var scKey by remember { mutableStateOf("") }
+    var scLabel by remember { mutableStateOf("") }
+    var scTemplate by remember { mutableStateOf("") }
+
+    SectionLabel(if (en) "Appearance & Toolbar" else "المظهر وشريط الأدوات", palette)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        BackgroundPreset.entries.forEach { preset ->
+            val selected = fs.backgroundPreset == preset.id
+            ModalPill(
+                label = if (en) preset.labelEn else preset.labelAr,
+                palette = palette,
+                accent = selected,
+            ) { actions.setBackgroundPreset(preset.id) }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ModalPill(if (en) "Customize Toolbar" else "تخصيص شريط الأدوات", palette, false) {
+            onOpenModal(FeatureModal.TOOLBAR)
+        }
+        ModalPill(if (en) "Start Screen" else "صفحة البداية", palette, false) {
+            actions.closeSettings()
+            actions.openStartScreen()
+        }
+    }
+
+    ToggleRow(
+        title = if (en) "Vertical tabs rail" else "شريط التبويبات الرأسي",
+        subtitle = if (en) "Side rail for quick switching on wide screens" else "شريط جانبي للتبديل السريع بين التبويبات",
+        checked = fs.verticalTabs,
+        palette = palette,
+    ) { actions.setVerticalTabs(it) }
+
+    SectionLabel(if (en) "Advanced Privacy & Security" else "الخصوصية والأمان المتقدم", palette)
+    ToggleRow(
+        title = if (en) "HTTPS-Only Mode" else "وضع HTTPS-Only",
+        subtitle = if (en) "Upgrade HTTP to HTTPS and warn on insecure sites" else "يرقّي الروابط لـ HTTPS ويحذّر قبل أي موقع غير مشفّر",
+        checked = fs.httpsOnly,
+        palette = palette,
+    ) { actions.setHttpsOnly(it) }
+
+    if (fs.httpsExceptions.isNotEmpty()) {
+        fs.httpsExceptions.sorted().forEach { host ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(host, color = palette.secondary, fontFamily = Almarai, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text(
+                    text = if (en) "Remove" else "إزالة",
+                    color = palette.lapiz,
+                    fontFamily = Almarai,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.clickable { actions.removeHttpsException(host) }.padding(4.dp),
+                )
+            }
+        }
+    }
+
+    ToggleRow(
+        title = if (en) "Lock Private Tabs" else "قفل التبويبات الخاصة بالبصمة",
+        subtitle = if (en) "Require device authentication before opening private tabs" else "يطلب بصمة أو رمز الجهاز عند الدخول للتبويبات الخاصة",
+        checked = fs.privateLockEnabled,
+        palette = palette,
+    ) { actions.setPrivateLockEnabled(it) }
+
+    ToggleRow(
+        title = if (en) "Hide preview in Recents" else "إخفاء المعاينة في التطبيقات الأخيرة",
+        subtitle = if (en) "Prevents OS thumbnails and screenshots of browser windows" else "يمنع ظهور شاشة المتصفح في قائمة التطبيقات الأخيرة",
+        checked = fs.hideRecents,
+        palette = palette,
+    ) { actions.setHideRecents(it) }
+
+    Text(
+        text = if (en) "DNS-over-HTTPS (DoH): enabled via Gecko TRR (Cloudflare) for encrypted DNS lookups."
+        else "DNS آمن (DoH): مفعّل تلقائياً عبر محرك المتصفح لحماية استعلامات النطاقات.",
+        color = palette.secondary,
+        fontFamily = Almarai,
+        fontSize = 11.5.sp,
+        modifier = Modifier.padding(vertical = 6.dp),
+    )
+
+    SectionLabel(if (en) "Search Shortcuts (!bangs)" else "اختصارات البحث السريعة (!w, !yt)", palette)
+    fs.searchShortcuts.forEach { sc ->
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "!${sc.key} — ${sc.label}",
+                color = palette.ink,
+                fontFamily = Almarai,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = if (en) "Remove" else "حذف",
+                color = palette.secondary,
+                fontFamily = Almarai,
+                fontSize = 11.5.sp,
+                modifier = Modifier.clickable { actions.removeSearchShortcut(sc.key) }.padding(4.dp),
+            )
+        }
+    }
+    if (addingShortcut) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+            ModalField(scKey, if (en) "Keyword (e.g. mdn)" else "الاختصار (مثلاً mdn)", palette) { scKey = it }
+            ModalField(scLabel, if (en) "Name" else "الاسم", palette) { scLabel = it }
+            ModalField(scTemplate, "https://example.com/search?q=%s", palette) { scTemplate = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModalPill(if (en) "Save" else "حفظ", palette, true) {
+                    actions.addSearchShortcut(scKey, scLabel, scTemplate)
+                    scKey = ""
+                    scLabel = ""
+                    scTemplate = ""
+                    addingShortcut = false
+                }
+                ModalPill(if (en) "Cancel" else "إلغاء", palette, false) { addingShortcut = false }
+            }
+        }
+    } else {
+        ModalPill(if (en) "+ Add Search Shortcut" else "+ إضافة اختصار بحث", palette, false) {
+            addingShortcut = true
+        }
+    }
+
+    SectionLabel(if (en) "Sync, Transfer & Focus" else "المزامنة والنقل والتركيز", palette)
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ModalPill(if (en) "Encrypted Sync" else "مزامنة مشفرة", palette, true) {
+            onOpenModal(FeatureModal.SYNC)
+        }
+        ModalPill(if (en) "Encrypted Vault" else "خزنة مشفرة", palette, false) {
+            onOpenModal(FeatureModal.VAULT_BACKUP)
+        }
+        ModalPill(if (en) "Send Tab (QR)" else "إرسال تبويب", palette, false) {
+            onOpenModal(FeatureModal.SEND_TAB)
+        }
+        ModalPill(if (en) "Focus Mode" else "وضع التركيز", palette, false) {
+            onOpenModal(FeatureModal.FOCUS)
         }
     }
 }

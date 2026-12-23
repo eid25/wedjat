@@ -4,10 +4,20 @@ import com.eid.wedjat.core.SearchEngine
 import com.eid.wedjat.library.ClipboardPolicy
 import com.eid.wedjat.library.GestureBarConfig
 import com.eid.wedjat.core.UiLang
+import com.eid.wedjat.engine.FeatureSettings
+import com.eid.wedjat.engine.PageNote
 import com.eid.wedjat.engine.ReaderUi
 import com.eid.wedjat.engine.SavedPage
 import com.eid.wedjat.engine.SavedQuote
 import com.eid.wedjat.engine.SearchUi
+import com.eid.wedjat.library.ProfileModel
+import com.eid.wedjat.library.SitePermissionEntry
+
+data class TabNavEntryUi(
+    val url: String,
+    val title: String,
+    val visitedAt: Long,
+)
 
 data class BrowserTab(
     val id: String,
@@ -20,6 +30,9 @@ data class BrowserTab(
     val scrollY: Int = 0,
     val pinned: Boolean = false,
     val groupId: String? = null,
+    val privateMode: Boolean = false,
+    val profileId: String = ProfileModel.DEFAULT_PROFILE_ID,
+    val navHistory: List<TabNavEntryUi> = emptyList(),
 )
 
 data class TabGroupUi(
@@ -90,10 +103,24 @@ data class BrowserUiState(
     val vaultLockAvailable: Boolean = false,
     val vaultLockPrompt: Boolean = false,
     val lookalike: LookalikeUi? = null,
+    // 50-features expansion.
+    val splitTabId: String? = null,
+    val featureSettings: FeatureSettings = FeatureSettings(),
+    val sitePermissions: List<SitePermissionEntry> = emptyList(),
+    val pageNotes: List<PageNote> = emptyList(),
+    val currentPageNote: String = "",
+    val videoSpeed: Float = 1.0f,
+    val showStartScreen: Boolean = false,
+    val privateLockPrompt: Boolean = false,
+    val httpsWarning: HttpsWarningUi? = null,
+    val qrPreview: QrPreviewUi? = null,
+    val clipboardOffer: ClipboardOfferUi? = null,
 ) {
     val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeTabId }
+    val splitTab: BrowserTab? get() = tabs.firstOrNull { it.id == splitTabId }
     val canGoBack: Boolean get() = activeTab?.canGoBack == true
     val canGoForward: Boolean get() = activeTab?.canGoForward == true
+    val privateCount: Int get() = tabs.count { it.privateMode }
 }
 
 /** A site that looks like a trusted one, waiting for the user to say yes or no. */
@@ -101,4 +128,24 @@ data class LookalikeUi(
     val host: String,
     val looksLike: String,
     val pending: String,
+)
+
+/** Shown when HTTPS-Only catches a site that only speaks HTTP (#37). */
+data class HttpsWarningUi(
+    val tabId: String,
+    val httpUrl: String,
+    val host: String,
+)
+
+/** Domain preview before opening any scanned QR link (#14). */
+data class QrPreviewUi(
+    val rawText: String,
+    val url: String?,
+    val domain: String?,
+)
+
+/** Confirmation banner before opening a URL copied to the clipboard (#16). */
+data class ClipboardOfferUi(
+    val url: String,
+    val domain: String,
 )

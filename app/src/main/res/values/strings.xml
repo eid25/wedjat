@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Wedjat</string>
+    <string name="shortcut_new_tab">تبويب جديد</string>
+    <string name="shortcut_private_tab">تبويب خاص</string>
+    <string name="shortcut_search">بحث سريع</string>
+    <string name="shortcut_downloads">التنزيلات</string>
+    <string name="widget_search_hint">ابحث في Wedjat…</string>
+    <string name="widget_new_tab">+ تبويب</string>
+    <string name="widget_private_tab">خاص</string>
+    <string name="widget_qr">QR</string>
 </resources>

@@ -34,6 +34,7 @@ interface DownloadsActions {
     fun openDownloadInBrowser(id: String)
 
     fun setDownloadFolder(name: String)
+    fun setDownloadTags(id: String, tags: List<String>)
 
     fun savePageAsPdf()
     fun savePageOffline()

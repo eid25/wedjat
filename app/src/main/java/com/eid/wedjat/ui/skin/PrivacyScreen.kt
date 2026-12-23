@@ -25,6 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eid.wedjat.library.PermissionDecision
+import com.eid.wedjat.library.SitePermissionEntry
+import com.eid.wedjat.library.SitePermissionKind
 import com.eid.wedjat.ui.model.PrivacyFlag
 import com.eid.wedjat.ui.model.PrivacyUi
 import com.eid.wedjat.ui.model.SiteRow
@@ -49,6 +52,14 @@ fun PrivacyScreen(
     onReset: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    sitePermissions: List<SitePermissionEntry> = emptyList(),
+    httpsOnly: Boolean = false,
+    hideRecents: Boolean = false,
+    en: Boolean = false,
+    onSetHttpsOnly: (Boolean) -> Unit = {},
+    onSetHideRecents: (Boolean) -> Unit = {},
+    onClearSiteData: (String) -> Unit = {},
+    onSetSitePermission: (String, SitePermissionKind, PermissionDecision, Long?) -> Unit = { _, _, _, _ -> },
 ) {
     val ground = MaterialTheme.colorScheme.background
     val card = MaterialTheme.colorScheme.surface
@@ -129,6 +140,22 @@ fun PrivacyScreen(
                     ink,
                     muted,
                 ) { onToggle(PrivacyFlag.DENY_NOTIFICATIONS, it) }
+                Toggle(
+                    if (en) "HTTPS-Only Mode" else "وضع HTTPS-Only",
+                    if (en) "Warn before opening any unencrypted HTTP site" else "يحذّرك قبل فتح أي موقع HTTP غير مشفّر",
+                    httpsOnly,
+                    ink,
+                    muted,
+                    onSetHttpsOnly,
+                )
+                Toggle(
+                    if (en) "Hide preview in Recents" else "إخفاء المعاينة في التطبيقات الأخيرة",
+                    if (en) "Blocks OS screenshots and Recent Apps thumbnails" else "يمنع ظهور لقطة المتصفح في قائمة التطبيقات الأخيرة",
+                    hideRecents,
+                    ink,
+                    muted,
+                    onSetHideRecents,
+                )
             }
 
             Section(text.sectionSites, muted)
@@ -157,11 +184,69 @@ fun PrivacyScreen(
                             SmallAction(text.siteBroken, accent) { onPause() }
                         }
                     }
+                    SmallAction(
+                        if (en) "Clear cookies & storage for $host" else "مسح الكوكيز وبيانات $host بضغطة واحدة",
+                        accent,
+                    ) { onClearSiteData(host) }
                 }
                 state.allowList.forEach { allowed ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(allowed, color = ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         SmallAction(text.removeSite, muted) { onRemoveSite(allowed) }
+                    }
+                }
+            }
+
+            Section(if (en) "Site permissions & temporary grants" else "أذونات المواقع والأذونات المؤقتة", muted)
+            Card(card) {
+                val host = state.currentHost
+                if (host != null) {
+                    SitePermissionKind.entries.forEach { kind ->
+                        val current = sitePermissions.firstOrNull {
+                            it.host.equals(host.removePrefix("www."), ignoreCase = true) && it.kind == kind
+                        }
+                        val decision = current?.decision ?: PermissionDecision.ASK
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(if (en) kind.labelEn else kind.labelAr, color = ink, fontSize = 14.sp)
+                                Text(
+                                    (if (en) decision.labelEn else decision.labelAr) +
+                                        if (current?.expiresAt != null) (if (en) " · temporary" else " · مؤقت") else "",
+                                    color = muted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            SmallAction(if (en) "Allow" else "سماح", accent) {
+                                onSetSitePermission(host, kind, PermissionDecision.ALLOW, null)
+                            }
+                            SmallAction(if (en) "1h" else "ساعة", accent) {
+                                onSetSitePermission(host, kind, PermissionDecision.ALLOW, 60L * 60_000L)
+                            }
+                            SmallAction(if (en) "Block" else "حظر", muted) {
+                                onSetSitePermission(host, kind, PermissionDecision.BLOCK, null)
+                            }
+                        }
+                    }
+                } else if (sitePermissions.isEmpty()) {
+                    Text(
+                        if (en) "No custom site permissions saved yet." else "لسه مفيش أذونات مخصصة للمواقع.",
+                        color = muted,
+                        fontSize = 13.sp,
+                    )
+                }
+                if (sitePermissions.isNotEmpty()) {
+                    sitePermissions.take(10).forEach { entry ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${entry.host} · ${if (en) entry.kind.labelEn else entry.kind.labelAr} (${if (en) entry.decision.labelEn else entry.decision.labelAr})",
+                                color = ink,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SmallAction(if (en) "Reset" else "إزالة", muted) {
+                                onSetSitePermission(entry.host, entry.kind, PermissionDecision.ASK, null)
+                            }
+                        }
                     }
                 }
             }

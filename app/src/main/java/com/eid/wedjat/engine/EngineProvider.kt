@@ -61,6 +61,7 @@ class EngineProvider(
             handler.post { applyPrefs() }
             handler.postDelayed({ applyPrefs() }, 1_500)
             privacy.onChanged { handler.post { applyPrefs() } }
+            extras.onChanged { handler.post { applyPrefs() } }
             watchNetwork(handler)
         }
     }
@@ -95,41 +96,36 @@ class EngineProvider(
             blocking.setQueryParameterStrippingEnabled(privacy.blockAds.value)
         }.onFailure { Log.w(TAG, "content blocking settings: ${it.message}") }
 
-        val prefs = buildList {
-            add(Triple("javascript.enabled", !privacy.blockScripts.value, true))
-            add(Triple("permissions.default.image", if (imagesBlocked()) 2 else 1, false))
-            add(Triple("network.http.referer.XOriginPolicy", if (privacy.blockReferrer.value) 2 else 0, false))
-            add(Triple("network.http.referer.XOriginTrimmingPolicy", if (privacy.blockReferrer.value) 2 else 0, false))
-            add(Triple("media.autoplay.default", if (privacy.blockAutoplay.value) 5 else 0, false))
-            add(Triple("media.autoplay.blocking_policy", if (privacy.blockAutoplay.value) 2 else 0, false))
-            add(Triple("dom.disable_open_during_load", privacy.blockPopups.value, true))
-            add(Triple("privacy.resistFingerprinting", privacy.resistFingerprinting.value, true))
-            add(Triple("privacy.fingerprintingProtection", privacy.resistFingerprinting.value, true))
-            add(Triple("privacy.trackingprotection.enabled", privacy.blockAds.value, true))
-            // DNS over HTTPS: mode 2 is "TRR first, fall back to the system resolver".
-            add(Triple("network.trr.mode", if (extras.current.dohEnabled) 2 else 0, false))
-            add(Triple("network.trr.uri", ExtrasSettings.dohUri(extras.current.dohProvider), false))
-            // A disabled peer connection cannot leak the local address around a VPN.
-            add(Triple("media.peerconnection.enabled", !extras.current.blockWebRtc, true))
-            // Data saver: ask sites for the lighter variant of what they have.
-            add(Triple("network.http.accept.default", extras.current.dataSaver, true))
-        }
-        prefs.forEach { (name, value, isBoolean) ->
+        val prefs = buildGeckoPrefs(
+            blockScripts = privacy.blockScripts.value,
+            imagesBlocked = imagesBlocked(),
+            blockReferrer = privacy.blockReferrer.value,
+            blockAutoplay = privacy.blockAutoplay.value,
+            blockPopups = privacy.blockPopups.value,
+            resistFingerprinting = privacy.resistFingerprinting.value,
+            blockAds = privacy.blockAds.value,
+            extras = extras.current,
+        )
+        prefs.forEach { pref ->
             runCatching {
-                if (isBoolean) {
-                    GeckoPreferenceController.setGeckoPref(
-                        name,
-                        value as Boolean,
+                when (pref) {
+                    is GeckoPref.Bool -> GeckoPreferenceController.setGeckoPref(
+                        pref.name,
+                        pref.value,
                         GeckoPreferenceController.PREF_BRANCH_USER,
                     )
-                } else {
-                    GeckoPreferenceController.setGeckoPref(
-                        name,
-                        value as Int,
+                    is GeckoPref.IntVal -> GeckoPreferenceController.setGeckoPref(
+                        pref.name,
+                        pref.value,
+                        GeckoPreferenceController.PREF_BRANCH_USER,
+                    )
+                    is GeckoPref.Str -> GeckoPreferenceController.setGeckoPref(
+                        pref.name,
+                        pref.value,
                         GeckoPreferenceController.PREF_BRANCH_USER,
                     )
                 }
-            }.onFailure { Log.w(TAG, "pref $name: ${it.message}") }
+            }.onFailure { Log.w(TAG, "pref ${pref.name}: ${it.message}") }
         }
         Log.i(TAG, "privacy prefs applied: images=${imagesBlocked()} js=${!privacy.blockScripts.value}")
     }
@@ -175,7 +171,45 @@ class EngineProvider(
         return !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
+    internal sealed interface GeckoPref {
+        val name: String
+        data class Bool(override val name: String, val value: Boolean) : GeckoPref
+        data class IntVal(override val name: String, val value: Int) : GeckoPref
+        data class Str(override val name: String, val value: String) : GeckoPref
+    }
+
     companion object {
         private const val TAG = "Wedjat"
+
+        internal fun buildGeckoPrefs(
+            blockScripts: Boolean,
+            imagesBlocked: Boolean,
+            blockReferrer: Boolean,
+            blockAutoplay: Boolean,
+            blockPopups: Boolean,
+            resistFingerprinting: Boolean,
+            blockAds: Boolean,
+            extras: ExtrasSettings.Extras,
+        ): List<GeckoPref> = buildList {
+            add(GeckoPref.Bool("javascript.enabled", !blockScripts))
+            add(GeckoPref.IntVal("permissions.default.image", if (imagesBlocked) 2 else 1))
+            add(GeckoPref.IntVal("network.http.referer.XOriginPolicy", if (blockReferrer) 2 else 0))
+            add(GeckoPref.IntVal("network.http.referer.XOriginTrimmingPolicy", if (blockReferrer) 2 else 0))
+            add(GeckoPref.IntVal("media.autoplay.default", if (blockAutoplay) 5 else 0))
+            add(GeckoPref.IntVal("media.autoplay.blocking_policy", if (blockAutoplay) 2 else 0))
+            add(GeckoPref.Bool("dom.disable_open_during_load", blockPopups))
+            add(GeckoPref.Bool("privacy.resistFingerprinting", resistFingerprinting))
+            add(GeckoPref.Bool("privacy.fingerprintingProtection", resistFingerprinting))
+            add(GeckoPref.Bool("privacy.trackingprotection.enabled", blockAds))
+            // DNS over HTTPS: mode 2 is "TRR first, fall back to the system resolver".
+            add(GeckoPref.IntVal("network.trr.mode", if (extras.dohEnabled) 2 else 0))
+            add(GeckoPref.Str("network.trr.uri", ExtrasSettings.dohUri(extras.dohProvider)))
+            // A disabled peer connection cannot leak the local address around a VPN.
+            add(GeckoPref.Bool("media.peerconnection.enabled", !extras.blockWebRtc))
+            // Data saver & link prefetching: suppress background speculative fetches when saving data.
+            add(GeckoPref.Bool("network.prefetch-next", extras.prefetchLinks && !extras.dataSaver))
+            add(GeckoPref.Bool("network.dns.disablePrefetch", extras.dataSaver || !extras.prefetchLinks))
+            add(GeckoPref.IntVal("network.http.speculative-parallel-limit", if (extras.dataSaver) 0 else 6))
+        }
     }
 }

@@ -8,25 +8,43 @@ import com.eid.wedjat.core.SearchEngine
 import com.eid.wedjat.core.SettingsStore
 import com.eid.wedjat.core.UiLang
 import com.eid.wedjat.engine.AdBlockCounter
+import com.eid.wedjat.engine.CompanionBridge
 import com.eid.wedjat.engine.DownloadItem
 import com.eid.wedjat.engine.DownloadManager
 import com.eid.wedjat.engine.DownloadState
 import com.eid.wedjat.engine.EngineStore
 import com.eid.wedjat.engine.ExtensionManager
+import com.eid.wedjat.engine.FeaturePrefs
+import com.eid.wedjat.engine.FeatureSettings
 import com.eid.wedjat.engine.Notifications
+import com.eid.wedjat.engine.PageNote
+import com.eid.wedjat.engine.PageNotesStore
 import com.eid.wedjat.engine.PrivacySettings
 import com.eid.wedjat.engine.ReaderController
 import com.eid.wedjat.engine.ReadingLibrary
 import com.eid.wedjat.engine.SearchController
 import com.eid.wedjat.engine.SearchEngines
+import com.eid.wedjat.engine.SitePermissionsStore
+import com.eid.wedjat.engine.SyncManager
 import com.eid.wedjat.engine.TabManager
 import com.eid.wedjat.library.BookmarkStore
+import com.eid.wedjat.library.EncryptedTransfer
 import com.eid.wedjat.library.HistoryDays
 import com.eid.wedjat.library.HistoryStore
+import com.eid.wedjat.library.HomeShortcutsModel
+import com.eid.wedjat.library.PermissionDecision
+import com.eid.wedjat.library.ProfileModel
+import com.eid.wedjat.library.SearchShortcuts
+import com.eid.wedjat.library.SitePermissionEntry
+import com.eid.wedjat.library.SitePermissionKind
 import com.eid.wedjat.library.Suggestion
+import com.eid.wedjat.library.ToolbarAction
+import com.eid.wedjat.library.ToolbarConfig
+import com.eid.wedjat.library.UrlCleaner
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.BrowserTab
 import com.eid.wedjat.ui.model.BrowserUiState
+import com.eid.wedjat.ui.model.ClipboardOfferUi
 import com.eid.wedjat.ui.model.DownloadKind
 import com.eid.wedjat.ui.model.DownloadRow
 import com.eid.wedjat.ui.model.DownloadRowState
@@ -40,11 +58,14 @@ import com.eid.wedjat.ui.model.HistoryDayUi
 import com.eid.wedjat.ui.model.HistoryRow
 import com.eid.wedjat.ui.model.HistoryScreenUi
 import com.eid.wedjat.ui.model.HistoryUi
+import com.eid.wedjat.ui.model.HttpsWarningUi
 import com.eid.wedjat.ui.model.PrivacyFlag
 import com.eid.wedjat.ui.model.PrivacyUi
+import com.eid.wedjat.ui.model.QrPreviewUi
 import com.eid.wedjat.ui.model.Screen
 import com.eid.wedjat.ui.model.SiteRow
 import com.eid.wedjat.ui.model.TabGroupUi
+import com.eid.wedjat.ui.model.TabNavEntryUi
 import com.eid.wedjat.ui.model.WeeklyUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +80,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import com.eid.wedjat.library.HostMatch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.mozilla.geckoview.GeckoSession
 import java.time.ZoneId
 
@@ -83,6 +105,11 @@ class BrowserPresenter(
     private val batch: com.eid.wedjat.core.BatchOneSettings,
     private val clipboard: com.eid.wedjat.engine.ClipboardGuard,
     private val vaultLock: com.eid.wedjat.engine.VaultLock,
+    private val featurePrefs: FeaturePrefs,
+    private val sitePermissions: SitePermissionsStore,
+    private val pageNotes: PageNotesStore,
+    private val syncManager: SyncManager,
+    private val companion: CompanionBridge,
     private val scope: CoroutineScope,
 ) : BrowserActions {
 
@@ -94,6 +121,11 @@ class BrowserPresenter(
     /** Asks the activity to open the system file picker for a vault export. */
     var onExportVaultFile: (() -> Unit)? = null
     var onPickBookmarkFile: (() -> Unit)? = null
+    var onRequestQrScan: (() -> Unit)? = null
+    var onEnterPip: (() -> Unit)? = null
+    var onShareScreenshot: (() -> Unit)? = null
+    var onToggleVideoFullscreen: ((Boolean) -> Unit)? = null
+    var onHideRecentsChanged: ((Boolean) -> Unit)? = null
 
     private val screen = MutableStateFlow(Screen.BROWSER)
     private val sheet = MutableStateFlow<com.eid.wedjat.ui.model.SheetUi?>(null)
@@ -113,6 +145,18 @@ class BrowserPresenter(
     private val vaultPrompt = MutableStateFlow(false)
     private val lookalike = MutableStateFlow<com.eid.wedjat.ui.model.LookalikeUi?>(null)
     private var lookalikeTab: String? = null
+    private var pendingExternalUrl: String? = null
+    private var tabsReady = false
+    private val showStartScreen = MutableStateFlow(false)
+    private val videoSpeed = MutableStateFlow(1.0f)
+    private var videoFullscreen = false
+    private val privateLockPrompt = MutableStateFlow(false)
+    private var privateTabsUnlocked = false
+    private var pendingPrivateUrl: String? = null
+    private val httpsWarning = MutableStateFlow<HttpsWarningUi?>(null)
+    private val qrPreview = MutableStateFlow<QrPreviewUi?>(null)
+    private val clipboardOffer = MutableStateFlow<ClipboardOfferUi?>(null)
+    private var lastOfferedClipboardUrl: String? = null
     val notificationsAllowed = MutableStateFlow(Notifications.allowed(context))
 
     private data class Chrome(
@@ -265,8 +309,19 @@ class BrowserPresenter(
         Core(
             tabs = list.map {
                 BrowserTab(
-                    it.id, it.url, it.title, it.progress, it.canGoBack, it.canGoForward,
-                    it.live, it.scrollY, it.pinned, it.groupId,
+                    id = it.id,
+                    url = it.url,
+                    title = it.title,
+                    progress = it.progress,
+                    canGoBack = it.canGoBack,
+                    canGoForward = it.canGoForward,
+                    live = it.live,
+                    scrollY = it.scrollY,
+                    pinned = it.pinned,
+                    groupId = it.groupId,
+                    privateMode = it.privateMode,
+                    profileId = it.profileId,
+                    navHistory = it.navHistory.map { h -> TabNavEntryUi(h.url, h.title, h.visitedAt) },
                 )
             },
             activeId = activeId,
@@ -305,6 +360,8 @@ class BrowserPresenter(
                     },
                     error = item.error,
                     saved = item.savedUri != null,
+                    folder = item.folder,
+                    tags = item.tags,
                 )
             },
             folder = folder,
@@ -422,6 +479,45 @@ class BrowserPresenter(
         val lockAvailable: Boolean,
     )
 
+    private data class ExpansionUi(
+        val splitTabId: String?,
+        val featureSettings: FeatureSettings,
+        val sitePermissions: List<SitePermissionEntry>,
+        val pageNotes: List<PageNote>,
+        val videoSpeed: Float,
+        val showStartScreen: Boolean,
+        val privateLockPrompt: Boolean,
+        val httpsWarning: HttpsWarningUi?,
+        val qrPreview: QrPreviewUi?,
+        val clipboardOffer: ClipboardOfferUi?,
+    )
+
+    private val expansionUi = combine(
+        combine(tabs.splitTabId, featurePrefs.state, sitePermissions.entries, pageNotes.notes) { split, fs, perms, notes ->
+            listOf(split, fs, perms, notes)
+        },
+        combine(videoSpeed, showStartScreen, privateLockPrompt) { spd, start, plock ->
+            Triple(spd, start, plock)
+        },
+        combine(httpsWarning, qrPreview, clipboardOffer) { httpsW, qr, clip ->
+            Triple(httpsW, qr, clip)
+        },
+    ) { base, mid, dialogs ->
+        @Suppress("UNCHECKED_CAST")
+        ExpansionUi(
+            splitTabId = base[0] as String?,
+            featureSettings = base[1] as FeatureSettings,
+            sitePermissions = base[2] as List<SitePermissionEntry>,
+            pageNotes = base[3] as List<PageNote>,
+            videoSpeed = mid.first,
+            showStartScreen = mid.second,
+            privateLockPrompt = mid.third,
+            httpsWarning = dialogs.first,
+            qrPreview = dialogs.second,
+            clipboardOffer = dialogs.third,
+        )
+    }
+
     private val batchUi = combine(
         batch.gestures,
         batch.containers,
@@ -447,9 +543,16 @@ class BrowserPresenter(
         assembled,
         privacyUi,
         combine(features, vaultUi, batchUi) { f, v, b -> Triple(f, v, b) },
-        language.lang,
-        libraryUi,
-    ) { a, priv, both, lang, lib ->
+        combine(language.lang, sheet) { l, s -> l to s },
+        combine(libraryUi, expansionUi) { l, e -> l to e },
+    ) { a, priv, both, langAndSheet, libAndExp ->
+        val (lang, currentSheet) = langAndSheet
+        val (lib, exp) = libAndExp
+        val activeUrl = a.core.tabs.firstOrNull { it.id == a.core.activeId }?.url
+        val currentNote = if (activeUrl.isNullOrBlank()) "" else {
+            val key = pageNotes.keyFor(activeUrl)
+            exp.pageNotes.firstOrNull { it.url == key }?.text.orEmpty()
+        }
         BrowserUiState(
             status = when (a.core.boot) {
                 Boot.Starting -> EngineStatus.STARTING
@@ -492,11 +595,22 @@ class BrowserPresenter(
             vaultLockPrompt = both.third.prompt,
             lookalike = both.third.lookalike,
             lang = lang,
-            sheet = sheet.value,
+            sheet = currentSheet,
             busy = a.extras.busy,
             message = a.extras.message,
             historyScreen = lib.history.copy(lang = lang),
             bookmarks = lib.bookmarks.copy(lang = lang),
+            splitTabId = exp.splitTabId,
+            featureSettings = exp.featureSettings,
+            sitePermissions = exp.sitePermissions,
+            pageNotes = exp.pageNotes,
+            currentPageNote = currentNote,
+            videoSpeed = exp.videoSpeed,
+            showStartScreen = exp.showStartScreen,
+            privateLockPrompt = exp.privateLockPrompt,
+            httpsWarning = exp.httpsWarning,
+            qrPreview = exp.qrPreview,
+            clipboardOffer = exp.clipboardOffer,
         )
     }.stateIn(scope, SharingStarted.Eagerly, BrowserUiState())
 
@@ -525,6 +639,9 @@ class BrowserPresenter(
                 )
             }
         }
+        tabs.onHttpsWarning = { tabId, httpUrl, host ->
+            httpsWarning.value = HttpsWarningUi(tabId = tabId, httpUrl = httpUrl, host = host)
+        }
         clipboard.clearLeftover()
         trackCurrentPage()
     }
@@ -543,8 +660,11 @@ class BrowserPresenter(
 
     override fun navigate(input: String) {
         val id = activeId ?: return
+        showStartScreen.value = false
+        // #13: Expand custom search shortcuts (!w, !yt, !gh...) before search engine resolution.
+        val expanded = SearchShortcuts.expand(input, featurePrefs.current.searchShortcuts)
         // A custom search engine works without touching the tab manager.
-        val url = SearchEngines.resolve(engines.selected(), input)
+        val url = expanded ?: SearchEngines.resolve(engines.selected(), input)
         val found = if (batch.typosquat.value) {
             com.eid.wedjat.library.Typosquat.check(com.eid.wedjat.library.UrlTools.host(url))
         } else {
@@ -561,6 +681,46 @@ class BrowserPresenter(
             return
         }
         tabs.navigate(id, url)
+    }
+
+    /** Called once startup has restored or created the initial tab. */
+    fun onTabsReady() {
+        tabsReady = true
+        val queued = pendingExternalUrl ?: return
+        pendingExternalUrl = null
+        openExternalUrlNow(queued)
+    }
+
+    /** Handles an `ACTION_VIEW` http(s) link sent from another app. */
+    fun openExternalUrl(url: String) {
+        val clean = url.trim()
+        if (!clean.startsWith("http://") && !clean.startsWith("https://")) return
+        if (!tabsReady) {
+            pendingExternalUrl = clean
+            return
+        }
+        openExternalUrlNow(clean)
+    }
+
+    private fun openExternalUrlNow(url: String) {
+        screen.value = Screen.BROWSER
+        sheet.value = null
+        val found = if (batch.typosquat.value) {
+            com.eid.wedjat.library.Typosquat.check(com.eid.wedjat.library.UrlTools.host(url))
+        } else {
+            null
+        }
+        if (found != null) {
+            val id = activeId ?: tabs.newTab()
+            lookalikeTab = id
+            lookalike.value = com.eid.wedjat.ui.model.LookalikeUi(
+                host = found.host,
+                looksLike = found.looksLike,
+                pending = url,
+            )
+            return
+        }
+        tabs.newTab(url)
     }
 
     override fun continueToLookalike() {
@@ -581,8 +741,18 @@ class BrowserPresenter(
     override fun back() = activeId?.let { tabs.goBack(it) } ?: Unit
     override fun forward() = activeId?.let { tabs.goForward(it) } ?: Unit
     override fun reload() = activeId?.let { tabs.reload(it) } ?: Unit
-    override fun newTab() { tabs.newTab() }
+    override fun newTab() {
+        tabs.newTab()
+        showStartScreen.value = com.eid.wedjat.engine.ExtrasSettings.get(context).current.startScreen
+    }
     override fun selectTab(tabId: String) {
+        val target = tabs.tabs.value.firstOrNull { it.id == tabId }
+        if (target?.privateMode == true && featurePrefs.current.privateLockEnabled && !privateTabsUnlocked && vaultLock.available()) {
+            pendingPrivateUrl = null
+            privateLockPrompt.value = true
+            return
+        }
+        showStartScreen.value = target?.url.isNullOrBlank()
         tabs.select(tabId)
         sheet.value = null
     }
@@ -597,6 +767,18 @@ class BrowserPresenter(
      * step back through the page, and only then leave the app.
      */
     override fun handleBack(): Boolean {
+        if (privateLockPrompt.value) {
+            privateLockPrompt.value = false
+            return true
+        }
+        if (qrPreview.value != null) {
+            qrPreview.value = null
+            return true
+        }
+        if (httpsWarning.value != null) {
+            httpsWarning.value = null
+            return true
+        }
         if (vaultPrompt.value) {
             vaultPrompt.value = false
             return true
@@ -606,6 +788,10 @@ class BrowserPresenter(
             return true
         }
         val now = state.value
+        if (now.showStartScreen && !now.activeTab?.url.isNullOrBlank()) {
+            showStartScreen.value = false
+            return true
+        }
         if (sheet.value != null) {
             sheet.value = null
             return true
@@ -701,19 +887,35 @@ class BrowserPresenter(
 
     /**
      * Called when the app goes to the background: lock the vault (dropping the
-     * decrypted passwords) and clear cookies if the setting asks for it.
+     * decrypted passwords). Browsing data is not wiped on transient app switches.
      */
     fun onAppBackground() {
         vaultLockJob?.cancel()
         if (com.eid.wedjat.engine.ExtrasSettings.get(context).current.lockOnBackground) {
             vaultLock.relock()
             vault.lock()
+            privateTabsUnlocked = false
             if (screen.value == Screen.VAULT) {
                 screen.value = Screen.BROWSER
                 vaultQuery.value = ""
             }
         }
+    }
+
+    /**
+     * Called when the app is closing completely: drop decrypted passwords and apply
+     * clear-on-close storage/cache rules.
+     */
+    fun onAppClose() {
+        vaultLockJob?.cancel()
+        vaultLock.relock()
+        vault.lock()
         tabs.clearOnCloseIfNeeded()
+        if (com.eid.wedjat.engine.ExtrasSettings.get(context).current.clearCacheOnExit) {
+            runCatching {
+                tabs.clearCachesOnExit()
+            }
+        }
     }
 
     override fun closeVault() {
@@ -775,14 +977,23 @@ class BrowserPresenter(
     override fun vaultExport() { onExportVaultFile?.invoke() }
 
     fun writeVaultExport(uri: android.net.Uri) {
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use {
-                it.write(vault.exportJson().toByteArray(Charsets.UTF_8))
-            } ?: error("no stream")
-        }.onSuccess {
-            message.value = "اتصدّر. الملف ده فيه كلمات مرور مكشوفة: خزّنه في مكان آمن وامسحه بعد ما تخلص."
-        }.onFailure {
-            message.value = "التصدير فشل: ${it.message ?: "مش قادر أكتب الملف"}"
+        scope.launch {
+            vault.load()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val payload = vault.exportJson().toByteArray(Charsets.UTF_8)
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(payload)
+                    } ?: error("no stream")
+                }
+            }
+            result.onSuccess {
+                vaultMessage.value = "اتصدّر. الملف ده فيه كلمات مرور مكشوفة: خزّنه في مكان آمن وامسحه بعد ما تخلص."
+                message.value = vaultMessage.value
+            }.onFailure {
+                vaultMessage.value = "التصدير فشل: ${it.message ?: "مش قادر أكتب الملف"}"
+                message.value = vaultMessage.value
+            }
         }
     }
 
@@ -1010,6 +1221,7 @@ class BrowserPresenter(
     override fun shareDownload(id: String): Intent? = downloads.shareIntent(id)
     override fun openDownloadInBrowser(id: String) = downloads.openInBrowser(id)
     override fun setDownloadFolder(name: String) = downloads.setFolder(name)
+    override fun setDownloadTags(id: String, tags: List<String>) = downloads.setTags(id, tags)
 
     override fun savePageAsPdf() = withActiveSession { session -> downloads.savePageAsPdf(session, activeUrl()) }
     override fun savePageOffline() = withActiveSession { session -> downloads.savePageOffline(session, activeUrl()) }
@@ -1053,6 +1265,7 @@ class BrowserPresenter(
 
     override fun readerRemovePage(url: String) = reader.removePage(url)
     override fun readerMarkRead(url: String, read: Boolean) = reader.markRead(url, read)
+    override fun readerSetPageCategory(url: String, category: String) = reader.setPageCategory(url, category)
     override fun readerRemoveQuote(addedAt: Long) = reader.removeQuote(addedAt)
     override fun readerSetForceDark(enabled: Boolean) = reader.setForceDark(enabled)
     override fun readerSetSepia(enabled: Boolean) = reader.setSepia(enabled)
@@ -1076,6 +1289,10 @@ class BrowserPresenter(
     override fun searchAddEngine(name: String, template: String) = search.addEngine(name, template)
     override fun searchRemoveEngine(id: String) = search.removeEngine(id)
     override fun searchSuggestionsEnabled(enabled: Boolean) = search.setSuggestionsEnabled(enabled)
+    override fun searchLocalSuggestionsEnabled(enabled: Boolean) {
+        featurePrefs.update { it.copy(localSuggestionsEnabled = enabled) }
+        search.refreshEngines()
+    }
     override fun openFind() = search.openFind()
     override fun closeFind() = search.closeFind()
     override fun findQuery(text: String) = search.find(text)
@@ -1117,11 +1334,13 @@ class BrowserPresenter(
     /** Reads a picked file and imports whatever the vault can recognise in it. */
     fun importVaultFrom(uri: String) {
         scope.launch {
-            val text = runCatching {
-                context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
-                    input.readBytes().toString(Charsets.UTF_8)
-                }
-            }.getOrNull()
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
+                        input.readBytes().toString(Charsets.UTF_8)
+                    }
+                }.getOrNull()
+            }
             if (text.isNullOrBlank()) {
                 vaultMessage.value = "مش قادر أقرا الملف"
                 return@launch
@@ -1372,6 +1591,425 @@ class BrowserPresenter(
 
     override fun bookmarkClearMessage() {
         bookmarkMessage.value = null
+    }
+
+    /* ----------------------- 50-features expansion ----------------------- */
+
+    override fun setGroupColor(groupId: String, colorIndex: Int) = tabs.setGroupColor(groupId, colorIndex)
+
+    override fun suspendTab(tabId: String) {
+        tabs.suspendTab(tabId)
+        message.value = "التبويب اتجمّد لتوفير الذاكرة"
+    }
+
+    override fun suspendBackgroundTabs() {
+        tabs.suspendBackgroundTabs()
+        message.value = "التبويبات الخلفية اتجمّدت"
+    }
+
+    override fun closeNonPinnedTabs() {
+        val targets = tabs.tabs.value.filter { !it.pinned && !it.privateMode }
+        targets.forEach { tabs.close(it.id) }
+        message.value = if (targets.isEmpty()) "مفيش تبويبات غير مثبّتة" else "اتقفلت ${targets.size} تبويب"
+    }
+
+    override fun setSplitTab(tabId: String?) {
+        tabs.setSplitTab(tabId)
+        sheet.value = null
+        if (tabId != null) showStartScreen.value = false
+    }
+
+    override fun swapSplitTabs() = tabs.swapSplitTabs()
+
+    override fun selectAdjacentTab(delta: Int) {
+        tabs.selectAdjacentTab(delta)
+        showStartScreen.value = activeTab()?.url.isNullOrBlank()
+    }
+
+    override fun newPrivateTab(url: String?) {
+        if (featurePrefs.current.privateLockEnabled && !privateTabsUnlocked && vaultLock.available()) {
+            pendingPrivateUrl = url
+            privateLockPrompt.value = true
+            return
+        }
+        tabs.newTab(url = url, privateMode = true)
+        showStartScreen.value = url.isNullOrBlank()
+        sheet.value = null
+    }
+
+    override fun closeAllPrivateTabs() {
+        tabs.closeAllPrivateTabs()
+        privateTabsUnlocked = false
+        message.value = "كل التبويبات الخاصة اتمسحت بياناتها واتقفلت"
+    }
+
+    override fun setPrivateLockEnabled(enabled: Boolean) {
+        featurePrefs.update { it.copy(privateLockEnabled = enabled) }
+        if (!enabled) privateTabsUnlocked = false
+    }
+
+    override fun unlockPrivateTabs() {
+        privateTabsUnlocked = true
+        privateLockPrompt.value = false
+        val url = pendingPrivateUrl
+        pendingPrivateUrl = null
+        val existingPrivate = tabs.tabs.value.firstOrNull { it.privateMode }
+        if (url != null || existingPrivate == null) {
+            tabs.newTab(url = url, privateMode = true)
+            showStartScreen.value = url.isNullOrBlank()
+        } else {
+            tabs.select(existingPrivate.id)
+            showStartScreen.value = existingPrivate.url.isBlank()
+        }
+        sheet.value = null
+    }
+
+    override fun cancelPrivateUnlock() {
+        privateLockPrompt.value = false
+        pendingPrivateUrl = null
+    }
+
+    override fun setVerticalTabs(enabled: Boolean) {
+        featurePrefs.update { it.copy(verticalTabs = enabled) }
+    }
+
+    override fun selectProfile(profileId: String) {
+        if (featurePrefs.current.profiles.none { it.id == profileId }) return
+        featurePrefs.update { it.copy(activeProfileId = profileId) }
+        val existing = tabs.tabs.value.firstOrNull { !it.privateMode && it.profileId == profileId }
+        if (existing != null) {
+            tabs.select(existing.id)
+            showStartScreen.value = existing.url.isBlank()
+        } else {
+            tabs.newTab(url = null, profileId = profileId)
+            showStartScreen.value = true
+        }
+        sheet.value = null
+    }
+
+    override fun createProfile(name: String, colorIndex: Int) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        var createdId = ProfileModel.DEFAULT_PROFILE_ID
+        featurePrefs.update { fs ->
+            val (_, created) = ProfileModel.create(fs.profiles, clean)
+            val withColor = created.copy(colorIndex = colorIndex)
+            createdId = withColor.id
+            fs.copy(profiles = fs.profiles + withColor)
+        }
+        selectProfile(createdId)
+    }
+
+    override fun deleteProfile(profileId: String) {
+        if (profileId == ProfileModel.DEFAULT_PROFILE_ID) return
+        tabs.tabs.value.filter { it.profileId == profileId }.forEach { tabs.close(it.id) }
+        featurePrefs.update { fs ->
+            val remaining = fs.profiles.filterNot { it.id == profileId }
+            val nextActive = if (fs.activeProfileId == profileId) ProfileModel.DEFAULT_PROFILE_ID else fs.activeProfileId
+            fs.copy(profiles = remaining, activeProfileId = nextActive)
+        }
+    }
+
+    override fun openStartScreen() {
+        screen.value = Screen.BROWSER
+        sheet.value = null
+        showStartScreen.value = true
+    }
+
+    override fun dismissStartScreen() {
+        showStartScreen.value = false
+    }
+
+    override fun addHomeShortcut(title: String, url: String) {
+        val cleanUrl = UrlCleaner.extractWebUrl(url) ?: if (url.contains('.')) "https://${url.trim()}" else return
+        val cleanTitle = title.trim().ifEmpty { UrlCleaner.domainOf(cleanUrl) ?: cleanUrl }
+        featurePrefs.update { fs ->
+            fs.copy(homeShortcuts = HomeShortcutsModel.add(fs.homeShortcuts, cleanTitle, cleanUrl))
+        }
+    }
+
+    override fun removeHomeShortcut(id: String) {
+        featurePrefs.update { fs ->
+            fs.copy(homeShortcuts = fs.homeShortcuts.filterNot { it.id == id })
+        }
+    }
+
+    override fun moveHomeShortcut(id: String, delta: Int) {
+        featurePrefs.update { fs ->
+            fs.copy(homeShortcuts = HomeShortcutsModel.move(fs.homeShortcuts, id, delta))
+        }
+    }
+
+    override fun addSearchShortcut(keyword: String, name: String, template: String) {
+        val k = keyword.trim().removePrefix("!").lowercase()
+        val t = template.trim()
+        if (k.isEmpty() || !t.startsWith("https://")) {
+            message.value = "الاختصار محتاج كلمة ورابط يبدأ بـ https://"
+            return
+        }
+        featurePrefs.update { fs ->
+            val filtered = fs.searchShortcuts.filterNot { it.key.equals(k, ignoreCase = true) }
+            fs.copy(searchShortcuts = filtered + com.eid.wedjat.library.SearchShortcut(k, name.trim().ifEmpty { k }, t))
+        }
+        message.value = "الاختصار !$k اتضاف"
+    }
+
+    override fun removeSearchShortcut(keyword: String) {
+        featurePrefs.update { fs ->
+            fs.copy(searchShortcuts = fs.searchShortcuts.filterNot { it.key.equals(keyword, ignoreCase = true) })
+        }
+    }
+
+    override fun openQrScanner() {
+        onRequestQrScan?.invoke()
+    }
+
+    override fun submitQrRaw(rawText: String) {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return
+        val extracted = UrlCleaner.extractWebUrl(trimmed)
+        qrPreview.value = QrPreviewUi(
+            rawText = trimmed,
+            url = extracted,
+            domain = UrlCleaner.domainOf(extracted),
+        )
+    }
+
+    override fun confirmQrOpen() {
+        val preview = qrPreview.value ?: return
+        qrPreview.value = null
+        val target = preview.url ?: preview.rawText
+        showStartScreen.value = false
+        navigate(target)
+    }
+
+    override fun dismissQrPreview() {
+        qrPreview.value = null
+    }
+
+    override fun checkClipboardForUrl() {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
+        val clip = cm.primaryClip ?: return
+        if (clip.itemCount == 0) return
+        val raw = clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+        val url = UrlCleaner.extractWebUrl(raw) ?: return
+        if (url == lastOfferedClipboardUrl || url == activeTab()?.url) return
+        val domain = UrlCleaner.domainOf(url) ?: return
+        lastOfferedClipboardUrl = url
+        clipboardOffer.value = ClipboardOfferUi(url = url, domain = domain)
+    }
+
+    override fun openClipboardOffer() {
+        val offer = clipboardOffer.value ?: return
+        clipboardOffer.value = null
+        showStartScreen.value = false
+        navigate(offer.url)
+    }
+
+    override fun dismissClipboardOffer() {
+        clipboardOffer.value = null
+    }
+
+    override fun setBackgroundPreset(presetId: String) {
+        featurePrefs.update { it.copy(backgroundPreset = presetId) }
+    }
+
+    override fun setToolbarActions(actions: List<ToolbarAction>) {
+        featurePrefs.update { it.copy(toolbarActions = ToolbarConfig.normalize(actions)) }
+    }
+
+    override fun setVideoSpeed(rate: Float) {
+        val clamped = rate.coerceIn(0.5f, 3.0f)
+        videoSpeed.value = clamped
+        val tabId = activeId ?: return
+        tabs.session(tabId)?.let { companion.attach(it) }
+        scope.launch {
+            val resp = companion.command("videoSpeed", tabId, JSONObject().put("rate", clamped.toDouble()))
+            val count = resp?.optInt("count", 0) ?: 0
+            message.value = if (count > 0) "سرعة الفيديو بقت ${clamped}x" else "مفيش فيديو شغال في الصفحة دي"
+        }
+    }
+
+    override fun toggleVideoFullscreen() {
+        videoFullscreen = !videoFullscreen
+        onToggleVideoFullscreen?.invoke(videoFullscreen)
+        val tabId = activeId ?: return
+        tabs.session(tabId)?.let { companion.attach(it) }
+        scope.launch {
+            companion.command("videoFullscreen", tabId, JSONObject().put("enter", videoFullscreen))
+        }
+    }
+
+    override fun enterPictureInPicture() {
+        onEnterPip?.invoke()
+    }
+
+    override fun setFocusMode(durationMs: Long) {
+        featurePrefs.setFocusMode(durationMs)
+        message.value = if (durationMs > 0L) "وضع التركيز شغال — الإشعارات متوقفة مؤقتاً" else "وضع التركيز اتقفل"
+    }
+
+    override fun savePageNote(text: String) {
+        val tab = activeTab() ?: return
+        if (tab.url.isBlank()) {
+            message.value = "افتح صفحة الأول عشان تضيف ملاحظة"
+            return
+        }
+        pageNotes.save(tab.url, tab.title, text)
+        message.value = if (text.isBlank()) "الملاحظة اتمسحت" else "الملاحظة اتحفظت للصفحة دي"
+    }
+
+    override fun deletePageNote(url: String) {
+        pageNotes.delete(url)
+        message.value = "الملاحظة اتمسحت"
+    }
+
+    override fun setSitePermission(
+        host: String,
+        kind: SitePermissionKind,
+        decision: PermissionDecision,
+        durationMs: Long?,
+    ) {
+        sitePermissions.set(host, kind, decision, durationMs)
+        message.value = "صلاحية $host اتحدّثت"
+    }
+
+    override fun clearSiteData(host: String) {
+        tabs.clearSiteData(host)
+        message.value = "اتمسحت بيانات وكوكيز $host"
+    }
+
+    override fun setHttpsOnly(enabled: Boolean) {
+        featurePrefs.update { it.copy(httpsOnly = enabled) }
+    }
+
+    override fun allowHttpsWarning() {
+        val w = httpsWarning.value ?: return
+        httpsWarning.value = null
+        tabs.allowHttpAndNavigate(w.tabId, w.httpUrl, w.host)
+    }
+
+    override fun dismissHttpsWarning() {
+        httpsWarning.value = null
+    }
+
+    override fun removeHttpsException(host: String) {
+        featurePrefs.removeHttpException(host)
+    }
+
+    override fun setHideRecents(enabled: Boolean) {
+        featurePrefs.update { it.copy(hideRecents = enabled) }
+        onHideRecentsChanged?.invoke(enabled)
+    }
+
+    override fun shareCleanLink() {
+        val tab = activeTab() ?: return
+        if (tab.url.isBlank()) return
+        val clean = UrlCleaner.clean(tab.url)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, tab.title)
+            putExtra(Intent.EXTRA_TEXT, clean)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(Intent.createChooser(intent, "مشاركة رابط نظيف"))
+    }
+
+    override fun copyCleanLink() {
+        val tab = activeTab() ?: return
+        if (tab.url.isBlank()) return
+        val clean = UrlCleaner.clean(tab.url)
+        clipboard.copy("Wedjat", clean)
+        message.value = "نسخت الرابط النظيف بدون متتبعات"
+    }
+
+    override fun sharePageText() {
+        val tabId = activeId ?: return
+        tabs.session(tabId)?.let { companion.attach(it) }
+        scope.launch {
+            val resp = companion.command("pageText", tabId)
+            val text = resp?.optString("text", "").orEmpty().trim()
+            if (text.isEmpty()) {
+                message.value = "مفيش نص واضح يتشارك في الصفحة دي"
+                return@launch
+            }
+            val title = resp?.optString("title", "").orEmpty()
+            val url = UrlCleaner.clean(resp?.optString("url", activeUrl()).orEmpty())
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, "$title\n$url\n\n$text")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "مشاركة نص الصفحة"))
+        }
+    }
+
+    override fun shareScreenshot() {
+        onShareScreenshot?.invoke()
+    }
+
+    override fun createSendTabToken(passphrase: String): String? {
+        val tab = activeTab() ?: return null
+        if (tab.url.isBlank() || passphrase.length < 4) return null
+        val payload = JSONObject()
+            .put("type", "wedjat-tab")
+            .put("url", UrlCleaner.clean(tab.url))
+            .put("title", tab.title)
+            .toString()
+        return runCatching { EncryptedTransfer.encrypt(payload, passphrase) }.getOrNull()
+    }
+
+    override fun openReceivedTabToken(token: String, passphrase: String): Boolean {
+        val plain = EncryptedTransfer.decrypt(token, passphrase) ?: return false
+        val obj = runCatching { JSONObject(plain) }.getOrNull() ?: return false
+        if (obj.optString("type") != "wedjat-tab") return false
+        val url = obj.optString("url").trim()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+        showStartScreen.value = false
+        tabs.newTab(url)
+        message.value = "التبويب اتفتح بنجاح"
+        return true
+    }
+
+    override fun exportEncryptedSync(passphrase: String): String? {
+        if (passphrase.length < 4) return null
+        return runCatching {
+            val token = syncManager.exportEncrypted(passphrase)
+            featurePrefs.update { it.copy(syncEnabled = true, lastSyncAt = System.currentTimeMillis()) }
+            token
+        }.getOrNull()
+    }
+
+    override fun importEncryptedSync(token: String, passphrase: String): Boolean {
+        val res = syncManager.importEncrypted(token, passphrase) ?: return false
+        featurePrefs.update { it.copy(syncEnabled = true, lastSyncAt = System.currentTimeMillis()) }
+        refreshBookmarks()
+        refreshHistoryScreen()
+        message.value = "تمت المزامنة: ${res.tabsImported} تبويب، ${res.bookmarksImported} إشارة، ${res.historyImported} زيارة"
+        return true
+    }
+
+    override fun exportEncryptedVault(passphrase: String): String? {
+        if (passphrase.length < 4) return null
+        return runCatching { EncryptedTransfer.encrypt(vault.exportJson(), passphrase) }.getOrNull()
+    }
+
+    override fun importEncryptedVault(token: String, passphrase: String): Boolean {
+        val plain = EncryptedTransfer.decrypt(token, passphrase) ?: return false
+        val trimmed = plain.trim()
+        if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return false
+        scope.launch {
+            val added = vault.import(trimmed)
+            if (added >= 0) {
+                vaultMessage.value = "اتسترجع $added كلمة مرور مشفرة"
+                message.value = vaultMessage.value
+            } else {
+                vaultMessage.value = "تعذر استيراد نسخة الخزنة"
+                message.value = vaultMessage.value
+            }
+        }
+        return true
     }
 
     private fun refreshBookmarks() {

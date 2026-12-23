@@ -58,7 +58,12 @@ import com.eid.wedjat.ui.theme.Almarai
  * history, the engine row (built-in and custom) and the voice and image entries.
  */
 @Composable
-internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palette: WedjatColors) {
+internal fun SearchOverlay(
+    state: BrowserUiState,
+    actions: SearchActions,
+    palette: WedjatColors,
+    onQr: () -> Unit = {},
+) {
     val search = state.search
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -119,6 +124,8 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                 RoundAction("صورة", palette) { actions.openImageSearch() }
                 Spacer(Modifier.width(6.dp))
                 RoundAction("صوت", palette) { actions.startVoiceSearch() }
+                Spacer(Modifier.width(6.dp))
+                RoundAction("QR", palette) { onQr() }
             }
 
             if (adding) {
@@ -142,6 +149,24 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                         ) { actions.searchSelectEngine(engine.id) }
                     }
                     EngineChip(label = "+ مخصص", selected = false, palette = palette) { adding = true }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    state.featureSettings.searchShortcuts.forEach { sc ->
+                        EngineChip(
+                            label = "!${sc.key} ${sc.label}",
+                            selected = search.query.startsWith("!${sc.key} ", ignoreCase = true),
+                            palette = palette,
+                        ) {
+                            val rest = search.query.substringAfter(" ", missingDelimiterValue = search.query).trim()
+                            actions.searchQuery("!${sc.key} $rest".trimEnd() + " ")
+                        }
+                    }
                 }
             }
 
@@ -267,6 +292,36 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
                             .size(18.dp)
                             .clip(CircleShape)
                             .background(if (search.suggestionsEnabled) palette.ground else palette.secondary),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "اقتراحات محلية من السجل والمفضلة فقط",
+                    color = palette.secondary,
+                    fontFamily = Almarai,
+                    fontSize = 10.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(42.dp)
+                        .height(24.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (search.localSuggestionsEnabled) palette.turquoise else palette.fill)
+                        .clickable { actions.searchLocalSuggestionsEnabled(!search.localSuggestionsEnabled) },
+                    contentAlignment = if (search.localSuggestionsEnabled) Alignment.CenterEnd else Alignment.CenterStart,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(if (search.localSuggestionsEnabled) palette.ground else palette.secondary),
                     )
                 }
             }

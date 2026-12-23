@@ -90,7 +90,7 @@ object Typosquat {
      * Punycode (RFC 3492) for one label. A label that is not `xn--` comes back as
      * it is; anything undecodable also comes back as it is, never as a guess.
      */
-    private fun decodeLabel(label: String): String {
+    internal fun decodeLabel(label: String): String {
         if (!label.startsWith("xn--")) return label
         val input = label.removePrefix("xn--")
         if (input.isEmpty()) return label

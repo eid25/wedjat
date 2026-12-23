@@ -5,6 +5,11 @@ import android.util.Log
 import com.eid.wedjat.core.SettingsStore
 import com.eid.wedjat.library.HistoryItem
 import com.eid.wedjat.library.HistoryStore
+import com.eid.wedjat.library.HttpsOnlyPolicy
+import com.eid.wedjat.library.PermissionDecision
+import com.eid.wedjat.library.ProfileModel
+import com.eid.wedjat.library.SitePermissionKind
+import com.eid.wedjat.library.UrlCleaner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +23,12 @@ import org.mozilla.geckoview.ScreenLength
 import org.mozilla.geckoview.WebExtension
 import java.util.concurrent.atomic.AtomicLong
 
+data class TabNavEntry(
+    val url: String,
+    val title: String,
+    val visitedAt: Long = System.currentTimeMillis(),
+)
+
 data class Tab(
     val id: String,
     val url: String = "",
@@ -29,6 +40,9 @@ data class Tab(
     val scrollY: Int = 0,
     val pinned: Boolean = false,
     val groupId: String? = null,
+    val privateMode: Boolean = false,
+    val profileId: String = ProfileModel.DEFAULT_PROFILE_ID,
+    val navHistory: List<TabNavEntry> = emptyList(),
 )
 
 data class TabGroup(
@@ -70,6 +84,9 @@ class TabManager(
     private val privacy: PrivacySettings,
     private val history: HistoryStore,
     private val persistence: TabPersistence = TabPersistence.None,
+    private val featurePrefs: FeaturePrefs? = null,
+    private val sitePermissions: SitePermissionsStore? = null,
+    private val pageNotes: PageNotesStore? = null,
 ) {
 
     /** Set by the container: lets the vault see each new session's form fields. */
@@ -80,6 +97,12 @@ class TabManager(
 
     /** Told about a blocked lookalike, so the screen can offer "continue anyway". */
     var onLookalike: ((String, String) -> Unit)? = null
+
+    /** Told when HTTPS-Only needs confirmation / per-site HTTP exception. */
+    var onHttpsWarning: ((tabId: String, httpUrl: String, host: String) -> Unit)? = null
+
+    /** Tracks HTTP hosts whose HTTPS upgrade already ran for a tab to avoid infinite loops. */
+    private val httpsUpgradedHosts = mutableMapOf<String, MutableSet<String>>()
 
     /**
      * URLs each tab may open after the user saw the warning. Per tab, so approving
@@ -106,6 +129,9 @@ class TabManager(
     private val _activeId = MutableStateFlow<String?>(null)
     val activeId: StateFlow<String?> = _activeId.asStateFlow()
 
+    private val _splitTabId = MutableStateFlow<String?>(null)
+    val splitTabId: StateFlow<String?> = _splitTabId.asStateFlow()
+
     private val _groups = MutableStateFlow<List<TabGroup>>(emptyList())
     val groups: StateFlow<List<TabGroup>> = _groups.asStateFlow()
 
@@ -130,8 +156,7 @@ class TabManager(
     fun session(tabId: String): GeckoSession? = live[tabId]
 
     /** Pinned tabs first, then the order they were opened in. */
-    private fun sorted(list: List<Tab>): List<Tab> =
-        list.sortedWith(compareByDescending<Tab> { it.pinned }.thenBy { it.id })
+    private fun sorted(list: List<Tab>): List<Tab> = sortTabs(list)
 
     /* ------------------------------- tabs ------------------------------- */
 
@@ -141,11 +166,20 @@ class TabManager(
         background: Boolean = false,
         groupId: String? = null,
         privateMode: Boolean = false,
+        profileId: String = featurePrefs?.current?.activeProfileId ?: ProfileModel.DEFAULT_PROFILE_ID,
     ): String {
         val id = "tab-" + seq.getAndIncrement()
-        _tabs.update { it + Tab(id = id, url = url.orEmpty(), groupId = groupId) }
+        _tabs.update {
+            it + Tab(
+                id = id,
+                url = url.orEmpty(),
+                groupId = groupId,
+                privateMode = privateMode,
+                profileId = profileId,
+            )
+        }
         ensureRoom(keep = if (background) _activeId.value else id)
-        val session = openSession(id, url, relaxed, privateMode)
+        val session = openSession(id, url, relaxed, privateMode, profileId)
         if (session == null) {
             _tabs.update { list -> list.map { if (it.id == id) it.copy(live = false) else it } }
         }
@@ -154,7 +188,7 @@ class TabManager(
         } else {
             select(id)
         }
-        Log.i(TAG, "new tab $id background=$background (tabs=${_tabs.value.size} live=${live.size})")
+        Log.i(TAG, "new tab $id background=$background private=$privateMode profile=$profileId (tabs=${_tabs.value.size} live=${live.size})")
         return id
     }
 
@@ -166,23 +200,106 @@ class TabManager(
         _activeId.value = tabId
         lastUsed[tabId] = touch.getAndIncrement()
         if (tabId !in live) {
-            val session = openSession(tabId, tab.url.ifBlank { null }, relaxed = false)
+            val session = openSession(
+                tabId = tabId,
+                url = tab.url.ifBlank { null },
+                relaxed = false,
+                privateMode = tab.privateMode,
+                profileId = tab.profileId,
+            )
             if (session != null) {
                 restoreScroll(tabId, tab.scrollY)
                 _tabs.update { list -> list.map { if (it.id == tabId) it.copy(live = true) else it } }
             }
         }
-        live.forEach { (id, session) -> session.setActive(id == tabId) }
+        if (_splitTabId.value == tabId) _splitTabId.value = null
+        live.forEach { (id, session) -> session.setActive(id == tabId || id == _splitTabId.value) }
         live[tabId]?.setFocused(true)
-        ensureRoom(keep = tabId)
+        if (ExtrasSettings.get(appContext).current.freezeBackground) {
+            suspendBackgroundTabs()
+        } else {
+            ensureRoom(keep = tabId)
+        }
         save()
+    }
+
+    /** Switches to the previous (-1) or next (+1) tab in the active profile/mode list (#9). */
+    fun selectAdjacentTab(delta: Int) {
+        val active = _tabs.value.firstOrNull { it.id == _activeId.value } ?: return
+        val siblings = sorted(_tabs.value).filter {
+            it.privateMode == active.privateMode && it.profileId == active.profileId
+        }
+        if (siblings.size < 2) return
+        val idx = siblings.indexOfFirst { it.id == active.id }
+        if (idx < 0) return
+        val nextIdx = (idx + delta + siblings.size) % siblings.size
+        select(siblings[nextIdx].id)
+    }
+
+    /** Enables or disables split-screen with [tabId] beside the active tab (#8). */
+    fun setSplitTab(tabId: String?) {
+        if (tabId == null || tabId == _activeId.value) {
+            _splitTabId.value = null
+            live.forEach { (id, session) -> session.setActive(id == _activeId.value) }
+            return
+        }
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        if (tabId !in live) {
+            val session = openSession(
+                tabId = tabId,
+                url = tab.url.ifBlank { null },
+                relaxed = false,
+                privateMode = tab.privateMode,
+                profileId = tab.profileId,
+            )
+            if (session != null) {
+                restoreScroll(tabId, tab.scrollY)
+                _tabs.update { list -> list.map { if (it.id == tabId) it.copy(live = true) else it } }
+            }
+        }
+        _splitTabId.value = tabId
+        live.forEach { (id, session) -> session.setActive(id == _activeId.value || id == tabId) }
+    }
+
+    /** Swaps primary and secondary split tabs (#8). */
+    fun swapSplitTabs() {
+        val primary = _activeId.value ?: return
+        val secondary = _splitTabId.value ?: return
+        _activeId.value = secondary
+        _splitTabId.value = primary
+        live.forEach { (id, session) -> session.setActive(id == primary || id == secondary) }
+        live[secondary]?.setFocused(true)
+    }
+
+    /** Manually suspends an idle/background tab to save RAM and battery (#5). */
+    fun suspendTab(tabId: String) {
+        if (tabId == _activeId.value || tabId == _splitTabId.value) return
+        if (tabId !in live) return
+        dropSession(tabId)
+        update(tabId) { it.copy(live = false) }
+        save()
+    }
+
+    /** Suspends every background tab except the active tab and any active split tab (#5). */
+    fun suspendBackgroundTabs() {
+        val keep = setOfNotNull(_activeId.value, _splitTabId.value)
+        val victims = live.keys.filter { it !in keep }
+        if (victims.isEmpty()) return
+        victims.forEach { dropSession(it) }
+        _tabs.update { list -> list.map { if (it.id in victims) it.copy(live = false) else it } }
     }
 
     fun close(tabId: String) {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
-        rememberClosed(tab)
+        if (!tab.privateMode) rememberClosed(tab)
         dropSession(tabId)
+        httpsUpgradedHosts.remove(tabId)
+        if (_splitTabId.value == tabId) _splitTabId.value = null
         _tabs.update { list -> list.filterNot { it.id == tabId } }
+        // #35: Clear private session data ONLY when the last private tab closes.
+        if (tab.privateMode && _tabs.value.none { it.privateMode }) {
+            clearPrivateSessionData()
+        }
         if (_activeId.value == tabId) {
             val next = sorted(_tabs.value).firstOrNull { !it.pinned } ?: sorted(_tabs.value).firstOrNull()
             if (next != null) {
@@ -193,6 +310,43 @@ class TabManager(
         }
         if (_tabs.value.isEmpty()) onNoTabs?.invoke()
         save()
+    }
+
+    /** Closes all private tabs and wipes their private Gecko session context (#35). */
+    fun closeAllPrivateTabs() {
+        val privateTabs = _tabs.value.filter { it.privateMode }
+        if (privateTabs.isEmpty()) return
+        privateTabs.forEach {
+            dropSession(it.id)
+            httpsUpgradedHosts.remove(it.id)
+            if (_splitTabId.value == it.id) _splitTabId.value = null
+        }
+        _tabs.update { list -> list.filterNot { it.privateMode } }
+        clearPrivateSessionData()
+        if (_tabs.value.none { it.id == _activeId.value }) {
+            val next = sorted(_tabs.value).firstOrNull()
+            if (next != null) select(next.id) else _activeId.value = null
+        }
+        if (_tabs.value.isEmpty()) onNoTabs?.invoke()
+        save()
+    }
+
+    private fun clearPrivateSessionData() {
+        runCatching {
+            storage.clearDataForSessionContext(PRIVATE_CONTEXT)
+        }.onFailure { Log.w(TAG, "could not clear private context", it) }
+    }
+
+    /** One-tap clear all cookies, site storage, permissions & notes for a specific host (#32). */
+    fun clearSiteData(rawHost: String) {
+        val host = UrlCleaner.domainOf("https://$rawHost") ?: rawHost.trim().lowercase()
+        if (host.isBlank()) return
+        runCatching {
+            storage.clearDataFromHost(host, org.mozilla.geckoview.StorageController.ClearFlags.ALL)
+        }.onFailure { Log.w(TAG, "clearDataFromHost failed for $host", it) }
+        sitePermissions?.clearHost(host)
+        pageNotes?.clearHost(host)
+        featurePrefs?.removeHttpException(host)
     }
 
     fun closeGroup(groupId: String) {
@@ -251,6 +405,12 @@ class TabManager(
         save()
     }
 
+    fun setGroupColor(groupId: String, colorIndex: Int) {
+        val safeColor = ((colorIndex % GROUP_COLORS) + GROUP_COLORS) % GROUP_COLORS
+        _groups.update { list -> list.map { if (it.id == groupId) it.copy(colorIndex = safeColor) else it } }
+        save()
+    }
+
     fun assignGroup(tabId: String, groupId: String?) {
         _tabs.update { list ->
             list.map { if (it.id == tabId) it.copy(groupId = groupId) else it }
@@ -276,6 +436,8 @@ class TabManager(
      * a database read of its own.
      */
     fun recordHistory(url: String, title: String) {
+        val active = _tabs.value.firstOrNull { it.id == _activeId.value }
+        if (active?.privateMode == true) return
         if (history.record(url, title) == null) return
         refreshHistory()
     }
@@ -307,15 +469,42 @@ class TabManager(
     /* ---------------------------- navigation ---------------------------- */
 
     fun navigate(tabId: String, input: String) {
-        val url = normalize(input)
-        val before = _tabs.value.firstOrNull { it.id == tabId }?.url
+        val rawUrl = normalize(input)
+        val tab = _tabs.value.firstOrNull { it.id == tabId }
+        val url = applyHttpsOnly(tabId, rawUrl) ?: return
+        val before = tab?.url
+        val profileId = tab?.profileId ?: ProfileModel.DEFAULT_PROFILE_ID
         val session = live[tabId]
-        if (session != null && sessions.crossesContainer(before, url)) {
+        if (session != null && tab?.privateMode != true && sessions.crossesContainer(before, url, profileId)) {
             switchContainer(tabId, url)
             return
         }
         session?.loadUri(url)
         update(tabId) { it.copy(url = url) }
+    }
+
+    /** Adds [host] to HTTPS-Only exceptions and navigates to [httpUrl] (#37). */
+    fun allowHttpAndNavigate(tabId: String, httpUrl: String, host: String) {
+        featurePrefs?.allowHttpHost(host)
+        httpsUpgradedHosts[tabId]?.remove(host)
+        navigate(tabId, httpUrl)
+    }
+
+    private fun applyHttpsOnly(tabId: String, url: String): String? {
+        val fp = featurePrefs?.current ?: return url
+        val host = UrlCleaner.domainOf(url).orEmpty()
+        val alreadyAttempted = httpsUpgradedHosts[tabId]?.contains(host) == true
+        return when (val decision = HttpsOnlyPolicy.evaluate(url, fp.httpsOnly, fp.httpsExceptions, alreadyAttempted)) {
+            HttpsOnlyPolicy.Action.Allow -> url
+            is HttpsOnlyPolicy.Action.Upgrade -> {
+                httpsUpgradedHosts.getOrPut(tabId) { mutableSetOf() } += decision.host
+                decision.httpsUrl
+            }
+            is HttpsOnlyPolicy.Action.WarnHttp -> {
+                onHttpsWarning?.invoke(tabId, decision.httpUrl, decision.host)
+                null
+            }
+        }
     }
 
     /**
@@ -326,9 +515,16 @@ class TabManager(
      * Navigating is not closing, so the old site keeps its login.
      */
     private fun switchContainer(tabId: String, url: String) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId }
         update(tabId) { it.copy(url = url) }
-        dropSession(tabId, clearCookies = false)
-        openSession(tabId, url, relaxed = false)
+        dropSession(tabId)
+        openSession(
+            tabId = tabId,
+            url = url,
+            relaxed = false,
+            privateMode = tab?.privateMode == true,
+            profileId = tab?.profileId ?: ProfileModel.DEFAULT_PROFILE_ID,
+        )
     }
 
     /** Loads a URL the user chose to open after the lookalike warning. */
@@ -352,6 +548,13 @@ class TabManager(
         approved.clear()
     }
 
+    /** Clears network and image caches on full app exit when requested in ExtrasSettings. */
+    fun clearCachesOnExit() {
+        runCatching {
+            storage.clearData(org.mozilla.geckoview.StorageController.ClearFlags.ALL_CACHES)
+        }.onFailure { Log.w(TAG, "could not clear caches on exit", it) }
+    }
+
     /** Opens the current site again with tracking protection off for this tab only. */
     fun relaxCurrentSite() {
         val current = _tabs.value.firstOrNull { it.id == _activeId.value } ?: return
@@ -369,7 +572,7 @@ class TabManager(
         val active = _activeId.value
         val victims = live.keys.filter { it != active }
         if (victims.isEmpty()) return
-        victims.forEach { dropSession(it, clearCookies = false) }
+        victims.forEach { dropSession(it) }
         _tabs.update { list -> list.map { if (it.id in victims) it.copy(live = false) else it } }
         save()
         Log.i(TAG, "trim: closed ${victims.size} background sessions (live=${live.size})")
@@ -377,11 +580,12 @@ class TabManager(
 
     /** Keeps at most [MAX_LIVE_SESSIONS] sessions open, never closing [keep]. */
     private fun ensureRoom(keep: String?) {
+        val split = _splitTabId.value
         while (live.size >= MAX_LIVE_SESSIONS) {
             val victim = live.keys
-                .filter { it != keep }
+                .filter { it != keep && it != split }
                 .minByOrNull { lastUsed[it] ?: 0L } ?: return
-            dropSession(victim, clearCookies = false)
+            dropSession(victim)
             _tabs.update { list -> list.map { if (it.id == victim) it.copy(live = false) else it } }
             Log.i(TAG, "evicted $victim (live=${live.size})")
         }
@@ -422,6 +626,9 @@ class TabManager(
                     pinned = t.optBoolean("pinned", false),
                     groupId = t.optString("group").takeIf { it.isNotBlank() && groups.any { g -> g.id == it } },
                     live = false,
+                    privateMode = false,
+                    profileId = t.optString("profile", ProfileModel.DEFAULT_PROFILE_ID)
+                        .ifBlank { ProfileModel.DEFAULT_PROFILE_ID },
                 )
             }
             // Up to 0.4.0 the session file carried the last 500 visits. They move into
@@ -464,7 +671,7 @@ class TabManager(
             val root = JSONObject()
             root.put("active", _activeId.value.orEmpty())
             root.put("tabs", JSONArray().apply {
-                sorted(_tabs.value).forEach { tab ->
+                sorted(_tabs.value).filterNot { it.privateMode }.forEach { tab ->
                     put(JSONObject().apply {
                         put("id", tab.id)
                         put("url", tab.url)
@@ -472,6 +679,7 @@ class TabManager(
                         put("scroll", tab.scrollY)
                         put("pinned", tab.pinned)
                         put("group", tab.groupId.orEmpty())
+                        put("profile", tab.profileId)
                     })
                 }
             })
@@ -495,12 +703,13 @@ class TabManager(
         url: String?,
         relaxed: Boolean,
         privateMode: Boolean = false,
+        profileId: String = ProfileModel.DEFAULT_PROFILE_ID,
     ): GeckoSession? {
         return runCatching {
             val session = sessions.create(
-                // One context id for every ordinary tab: logins and cookies are the
-                // browser's, not each tab's. Private tabs keep their own jar.
-                contextId = if (privateMode) tabId else sessions.containerFor(url),
+                // Ordinary tabs share their profile's context jar; private tabs share
+                // one isolated private context cleared only when private mode closes.
+                contextId = if (privateMode) PRIVATE_CONTEXT else sessions.containerFor(url, profileId),
                 allowJavascript = !settings.blockScripts.value,
                 trackingProtection = !relaxed,
                 privateMode = privateMode,
@@ -514,27 +723,14 @@ class TabManager(
     }
 
     /**
-     * Ends a session. [clearCookies] is only true when the user actually closes a
-     * tab: trimming memory, evicting a background tab or a crash must not sign
-     * anyone out.
+     * Ends a session. Closing a single tab, trimming memory, evicting a background
+     * tab or a crash must not sign anyone out: "clear on close" runs only when the
+     * whole app closes via [clearOnCloseIfNeeded].
      */
-    private fun dropSession(tabId: String, clearCookies: Boolean = true) {
+    private fun dropSession(tabId: String) {
         live.remove(tabId)?.let {
             it.setActive(false)
             it.close()
-        }
-        if (clearCookies && settings.clearOnClose.value) {
-            // One cookie jar for the browser means "clear on close" can only mean the
-            // site you were on: drop that host's cookies, not the whole jar.
-            val host = PrivacySettings.normalizeHost(_tabs.value.firstOrNull { it.id == tabId }?.url)
-            if (host != null) {
-                runCatching {
-                    storage.clearDataFromHost(
-                        host,
-                        org.mozilla.geckoview.StorageController.ClearFlags.COOKIES,
-                    )
-                }
-            }
         }
         counter.forget(tabId)
     }
@@ -561,9 +757,29 @@ class TabManager(
                 request: GeckoSession.NavigationDelegate.LoadRequest,
             ): GeckoResult<AllowOrDeny> {
                 val target = request.uri
-                val current = _tabs.value.firstOrNull { it.id == tabId }?.url.orEmpty()
+                val tab = _tabs.value.firstOrNull { it.id == tabId }
+                val current = tab?.url.orEmpty()
+                val profileId = tab?.profileId ?: ProfileModel.DEFAULT_PROFILE_ID
+                // HTTPS-Only enforcement for sub-navigations & clicked HTTP links (#37).
+                val fp = featurePrefs?.current
+                if (fp != null && fp.httpsOnly && target.startsWith("http://", ignoreCase = true)) {
+                    val host = UrlCleaner.domainOf(target).orEmpty()
+                    val alreadyAttempted = httpsUpgradedHosts[tabId]?.contains(host) == true
+                    when (val decision = HttpsOnlyPolicy.evaluate(target, true, fp.httpsExceptions, alreadyAttempted)) {
+                        HttpsOnlyPolicy.Action.Allow -> Unit
+                        is HttpsOnlyPolicy.Action.Upgrade -> {
+                            httpsUpgradedHosts.getOrPut(tabId) { mutableSetOf() } += decision.host
+                            session.loadUri(decision.httpsUrl)
+                            return GeckoResult.deny()
+                        }
+                        is HttpsOnlyPolicy.Action.WarnHttp -> {
+                            onHttpsWarning?.invoke(tabId, decision.httpUrl, decision.host)
+                            return GeckoResult.deny()
+                        }
+                    }
+                }
                 // A link or a redirect to another site gets that site's own jar.
-                if (target.isNotBlank() && sessions.crossesContainer(current, target)) {
+                if (target.isNotBlank() && tab?.privateMode != true && sessions.crossesContainer(current, target, profileId)) {
                     switchContainer(tabId, target)
                     return GeckoResult.deny()
                 }
@@ -582,19 +798,32 @@ class TabManager(
                 perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean,
             ) {
-                val previous = _tabs.value.firstOrNull { it.id == tabId }?.url.orEmpty()
-                if (!url.isNullOrBlank() && sessions.crossesContainer(previous, url)) {
+                val tabBefore = _tabs.value.firstOrNull { it.id == tabId }
+                val previous = tabBefore?.url.orEmpty()
+                val profileId = tabBefore?.profileId ?: ProfileModel.DEFAULT_PROFILE_ID
+                if (!url.isNullOrBlank() && tabBefore?.privateMode != true && sessions.crossesContainer(previous, url, profileId)) {
                     // A redirect landed in the old jar; reopen the page in its own.
                     switchContainer(tabId, url)
                     return
                 }
-                update(tabId) { it.copy(url = url.orEmpty()) }
+                val nextUrl = url.orEmpty()
+                update(tabId) { tab ->
+                    val updatedHistory = if (
+                        (nextUrl.startsWith("http://") || nextUrl.startsWith("https://")) &&
+                        tab.navHistory.lastOrNull()?.url != nextUrl
+                    ) {
+                        (tab.navHistory + TabNavEntry(nextUrl, tab.title.ifBlank { nextUrl })).takeLast(MAX_TAB_HISTORY)
+                    } else {
+                        tab.navHistory
+                    }
+                    tab.copy(url = nextUrl, navHistory = updatedHistory)
+                }
                 if (tabId == _activeId.value) {
                     SecurityWatch.checkAddress(url, ExtrasSettings.get(appContext).current.warnFakeSites)
                 }
                 if (tabId == _activeId.value) {
                     val tab = _tabs.value.firstOrNull { it.id == tabId }
-                    if (tab != null) recordHistory(url.orEmpty(), tab.title)
+                    if (tab != null && !tab.privateMode) recordHistory(url.orEmpty(), tab.title)
                 }
                 save()
             }
@@ -650,10 +879,18 @@ class TabManager(
 
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
-                update(tabId) { it.copy(title = title.orEmpty()) }
+                val cleanTitle = title.orEmpty()
+                update(tabId) { tab ->
+                    val updatedHistory = if (tab.navHistory.isNotEmpty() && cleanTitle.isNotBlank()) {
+                        tab.navHistory.dropLast(1) + tab.navHistory.last().copy(title = cleanTitle)
+                    } else {
+                        tab.navHistory
+                    }
+                    tab.copy(title = cleanTitle, navHistory = updatedHistory)
+                }
                 if (tabId == _activeId.value) {
                     val tab = _tabs.value.firstOrNull { it.id == tabId }
-                    if (tab != null) recordHistory(tab.url, title.orEmpty())
+                    if (tab != null && !tab.privateMode) recordHistory(tab.url, cleanTitle)
                 }
                 save()
             }
@@ -682,7 +919,7 @@ class TabManager(
             override fun onCrash(session: GeckoSession) {
                 val url = _tabs.value.firstOrNull { it.id == tabId }?.url
                 update(tabId) { it.copy(live = false) }
-                dropSession(tabId, clearCookies = false)
+                dropSession(tabId)
                 onNotice?.invoke("الصفحة وقعت — بعيد تحميلها")
                 if (tabId == _activeId.value) {
                     select(tabId)
@@ -698,16 +935,30 @@ class TabManager(
             ): GeckoResult<Int>? {
                 val allow = GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
                 val deny = GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                val host = UrlCleaner.domainOf(perm.uri) ?: UrlCleaner.domainOf(_tabs.value.firstOrNull { it.id == tabId }?.url)
+                val focusActive = featurePrefs?.current?.isFocusActive() == true
                 return when (perm.permission) {
-                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION ->
-                        GeckoResult.fromValue(
-                            if (!privacy.denySiteNotifications.value && notificationsAllowed()) allow else deny,
-                        )
+                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> {
+                        if (focusActive) return GeckoResult.fromValue(deny)
+                        val decision = sitePermissions?.resolve(host, SitePermissionKind.NOTIFICATIONS) ?: PermissionDecision.ASK
+                        val allowed = when (decision) {
+                            PermissionDecision.ALLOW -> notificationsAllowed()
+                            PermissionDecision.BLOCK -> false
+                            PermissionDecision.ASK -> !privacy.denySiteNotifications.value && notificationsAllowed()
+                        }
+                        GeckoResult.fromValue(if (allowed) allow else deny)
+                    }
 
                     GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE,
-                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE,
-                    GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION,
-                    -> GeckoResult.fromValue(deny)
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> {
+                        val decision = sitePermissions?.resolve(host, SitePermissionKind.AUTOPLAY) ?: PermissionDecision.ASK
+                        GeckoResult.fromValue(if (decision == PermissionDecision.ALLOW) allow else deny)
+                    }
+
+                    GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> {
+                        val decision = sitePermissions?.resolve(host, SitePermissionKind.LOCATION) ?: PermissionDecision.ASK
+                        GeckoResult.fromValue(if (decision == PermissionDecision.ALLOW) allow else deny)
+                    }
 
                     else -> null
                 }
@@ -735,8 +986,21 @@ class TabManager(
     companion object {
         private const val TAG = "Wedjat"
 
+        /** Pinned tabs first, then creation order (numeric for `tab-<n>`, fallback to id). */
+        internal fun sortTabs(list: List<Tab>): List<Tab> =
+            list.sortedWith(
+                compareByDescending<Tab> { it.pinned }
+                    .thenBy { tabSortOrder(it.id) }
+                    .thenBy { it.id },
+            )
+
+        internal fun tabSortOrder(id: String): Long =
+            id.removePrefix("tab-").toLongOrNull() ?: Long.MAX_VALUE
+
         /** Every ordinary tab shares this context id, so cookies and logins are shared. */
         const val SHARED_CONTEXT = "wedjat-shared"
+        const val PRIVATE_CONTEXT = "wedjat-private"
+        const val MAX_TAB_HISTORY = 40
 
         /** Sessions kept open at once. The tab list itself has no cap. */
         const val MAX_LIVE_SESSIONS = 4

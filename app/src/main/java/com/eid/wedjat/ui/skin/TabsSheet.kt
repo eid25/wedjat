@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -77,9 +79,13 @@ internal fun TabsSheet(
     onDismiss: () -> Unit,
 ) {
     val text = TabsText.of(lang)
+    val en = lang == UiLang.EN
     var query by remember { mutableStateOf("") }
     var historyOpen by remember(historyStart) { mutableStateOf(historyStart) }
     var groupEditorFor by remember { mutableStateOf<String?>(null) }
+    var privateOnly by remember { mutableStateOf(false) }
+    var addingProfile by remember { mutableStateOf(false) }
+    var newProfileName by remember { mutableStateOf("") }
 
     val scrim by animateFloatAsState(
         targetValue = 0.32f,
@@ -87,7 +93,7 @@ internal fun TabsSheet(
         label = "scrim",
     )
 
-    val visible = state.tabs.filter { it.matches(query) }
+    val visible = state.tabs.filter { it.matches(query) && (!privateOnly || it.privateMode) }
     val pinned = visible.filter { it.pinned }
     val groups = state.groups
     val grouped = groups.map { group -> group to visible.filter { it.groupId == group.id && !it.pinned } }
@@ -163,6 +169,81 @@ internal fun TabsSheet(
                 onChange = { query = it },
             )
 
+            if (!historyOpen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 4.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    state.featureSettings.profiles.forEach { prof ->
+                        val selected = !privateOnly && prof.id == state.featureSettings.activeProfileId
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) palette.ink else palette.fill)
+                                .clickable {
+                                    privateOnly = false
+                                    actions.selectProfile(prof.id)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(groupColor(prof.colorIndex, palette)),
+                            )
+                            Text(
+                                text = prof.name,
+                                color = if (selected) palette.ground else palette.ink,
+                                fontFamily = Almarai,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                    SheetAction(
+                        label = if (en) "Private (${state.privateCount})" else "خاص (${state.privateCount.arabicDigits()})",
+                        palette = palette,
+                    ) { privateOnly = !privateOnly }
+                    SheetAction(if (en) "+ Private" else "+ خاص", palette) {
+                        actions.newPrivateTab(null)
+                        onDismiss()
+                    }
+                    if (state.privateCount > 0) {
+                        SheetAction(if (en) "Clear Private" else "مسح الخاص", palette) {
+                            actions.closeAllPrivateTabs()
+                        }
+                    }
+                    SheetAction(if (en) "+ Profile" else "+ ملف", palette) { addingProfile = !addingProfile }
+                }
+                if (addingProfile) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            ModalField(newProfileName, if (en) "Profile name…" else "اسم الملف الشخصي…", palette) {
+                                newProfileName = it
+                            }
+                        }
+                        SheetAction(if (en) "Create" else "إنشاء", palette) {
+                            if (newProfileName.isNotBlank()) {
+                                actions.createProfile(newProfileName, state.featureSettings.profiles.size)
+                                newProfileName = ""
+                                addingProfile = false
+                            }
+                        }
+                    }
+                }
+            }
+
             if (historyOpen) {
                 HistoryList(
                     entries = state.history.filter { it.matches(query) },
@@ -182,8 +263,10 @@ internal fun TabsSheet(
                             TabRow(
                                 tab = tab,
                                 active = tab.id == state.activeTabId,
+                                isSplit = tab.id == state.splitTabId,
                                 palette = palette,
                                 text = text,
+                                en = en,
                                 groups = groups,
                                 onSelect = {
                                     actions.selectTab(tab.id)
@@ -192,6 +275,11 @@ internal fun TabsSheet(
                                 onClose = { actions.closeTab(tab.id) },
                                 onPin = { actions.pinTab(tab.id) },
                                 onGroup = { groupId -> actions.assignGroup(tab.id, groupId) },
+                                onSuspend = { actions.suspendTab(tab.id) },
+                                onSplit = {
+                                    actions.setSplitTab(if (state.splitTabId == tab.id) null else tab.id)
+                                    onDismiss()
+                                },
                             )
                         }
                     }
@@ -201,11 +289,13 @@ internal fun TabsSheet(
                             GroupHeader(
                                 name = group.name,
                                 count = tabs.size,
+                                colorIndex = group.colorIndex,
                                 palette = palette,
                                 text = text,
                                 onShare = { actions.shareGroup(group.id) },
                                 onClose = { actions.closeGroup(group.id) },
                                 onRename = { groupEditorFor = group.id },
+                                onCycleColor = { actions.setGroupColor(group.id, (group.colorIndex + 1) % 6) },
                             )
                         }
                         if (groupEditorFor == group.id) {
@@ -224,8 +314,10 @@ internal fun TabsSheet(
                             TabRow(
                                 tab = tab,
                                 active = tab.id == state.activeTabId,
+                                isSplit = tab.id == state.splitTabId,
                                 palette = palette,
                                 text = text,
+                                en = en,
                                 groups = groups,
                                 onSelect = {
                                     actions.selectTab(tab.id)
@@ -234,6 +326,11 @@ internal fun TabsSheet(
                                 onClose = { actions.closeTab(tab.id) },
                                 onPin = { actions.pinTab(tab.id) },
                                 onGroup = { groupId -> actions.assignGroup(tab.id, groupId) },
+                                onSuspend = { actions.suspendTab(tab.id) },
+                                onSplit = {
+                                    actions.setSplitTab(if (state.splitTabId == tab.id) null else tab.id)
+                                    onDismiss()
+                                },
                             )
                         }
                     }
@@ -244,8 +341,10 @@ internal fun TabsSheet(
                             TabRow(
                                 tab = tab,
                                 active = tab.id == state.activeTabId,
+                                isSplit = tab.id == state.splitTabId,
                                 palette = palette,
                                 text = text,
+                                en = en,
                                 groups = groups,
                                 onSelect = {
                                     actions.selectTab(tab.id)
@@ -254,6 +353,11 @@ internal fun TabsSheet(
                                 onClose = { actions.closeTab(tab.id) },
                                 onPin = { actions.pinTab(tab.id) },
                                 onGroup = { groupId -> actions.assignGroup(tab.id, groupId) },
+                                onSuspend = { actions.suspendTab(tab.id) },
+                                onSplit = {
+                                    actions.setSplitTab(if (state.splitTabId == tab.id) null else tab.id)
+                                    onDismiss()
+                                },
                             )
                         }
                     }
@@ -277,6 +381,7 @@ internal fun TabsSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -284,6 +389,12 @@ internal fun TabsSheet(
                 SheetAction(text.newTab, palette) {
                     actions.newTab()
                     onDismiss()
+                }
+                SheetAction(if (en) "Suspend bg" else "تجميد الخلفية", palette) {
+                    actions.suspendBackgroundTabs()
+                }
+                SheetAction(if (en) "Close unpinned" else "إغلاق غير المثبّت", palette) {
+                    actions.closeNonPinnedTabs()
                 }
                 SheetAction(text.copyLinks, palette) { actions.copyOpenLinks() }
                 SheetAction(text.shareGroup, palette) {
@@ -293,7 +404,6 @@ internal fun TabsSheet(
                 if (state.closedCount > 0) {
                     SheetAction(text.reopenClosed, palette) { actions.reopenClosedTab() }
                 }
-                Spacer(Modifier.weight(1f))
                 if (state.groups.isNotEmpty() || state.tabs.isNotEmpty()) {
                     SheetAction(text.newGroup, palette) { actions.createGroup(text.newGroup) }
                 }
@@ -383,11 +493,13 @@ private fun SectionLabel(label: String, count: Int, palette: WedjatColors) {
 private fun GroupHeader(
     name: String,
     count: Int,
+    colorIndex: Int,
     palette: WedjatColors,
     text: TabsText,
     onShare: () -> Unit,
     onClose: () -> Unit,
     onRename: () -> Unit,
+    onCycleColor: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -397,8 +509,10 @@ private fun GroupHeader(
     ) {
         Box(
             modifier = Modifier
-                .size(9.dp)
-                .background(palette.lapiz, CircleShape),
+                .size(14.dp)
+                .clip(CircleShape)
+                .background(groupColor(colorIndex, palette))
+                .clickable(onClick = onCycleColor),
         )
         Spacer(Modifier.width(8.dp))
         Text(
@@ -476,13 +590,17 @@ private fun GroupNameField(initial: String, palette: WedjatColors, onSubmit: (St
 private fun TabRow(
     tab: BrowserTab,
     active: Boolean,
+    isSplit: Boolean,
     palette: WedjatColors,
     text: TabsText,
+    en: Boolean,
     groups: List<com.eid.wedjat.ui.model.TabGroupUi>,
     onSelect: () -> Unit,
     onClose: () -> Unit,
     onPin: () -> Unit,
     onGroup: (String?) -> Unit,
+    onSuspend: () -> Unit,
+    onSplit: () -> Unit,
 ) {
     var groupMenu by remember { mutableStateOf(false) }
     Row(
@@ -510,13 +628,37 @@ private fun TabRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = if (tab.live) hostOf(tab.url) else text.suspended,
+                text = buildString {
+                    if (tab.privateMode) append(if (en) "Private · " else "خاص · ")
+                    if (isSplit) append(if (en) "Split · " else "مقسّم · ")
+                    append(if (tab.live) hostOf(tab.url) else text.suspended)
+                },
                 color = palette.secondary,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.Normal,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!active && tab.live) {
+            Text(
+                text = if (en) "Sleep" else "تجميد",
+                color = palette.secondary,
+                fontFamily = Almarai,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                modifier = Modifier.clickable(onClick = onSuspend).padding(horizontal = 4.dp, vertical = 4.dp),
+            )
+        }
+        if (!active) {
+            Text(
+                text = if (isSplit) (if (en) "Unsplit" else "إلغاء") else (if (en) "Split" else "تقسيم"),
+                color = if (isSplit) palette.turquoise else palette.lapiz,
+                fontFamily = Almarai,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                modifier = Modifier.clickable(onClick = onSplit).padding(horizontal = 4.dp, vertical = 4.dp),
             )
         }
         Text(

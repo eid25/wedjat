@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eid.wedjat.core.UiLang
 import com.eid.wedjat.engine.BackupManager
 import com.eid.wedjat.ui.theme.Almarai
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +46,7 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun BackupPanel(palette: WedjatColors) {
-    val en = false
+    val en = UiLang.current() == UiLang.EN
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -113,10 +114,10 @@ internal fun BackupPanel(palette: WedjatColors) {
                     say(
                         if (en) {
                             "Restored: ${s.prefs} settings, ${s.vault} passwords, ${s.files} engine files." +
-                                if (s.needsRestart) " Close the app and open it again for history." else ""
+                                if (s.needsRestart) " Close the app and open it again to apply all settings and history." else ""
                         } else {
                             "اترجع: ${s.prefs} إعداد، ${s.vault} باسورد، ${s.files} ملف محرك." +
-                                if (s.needsRestart) " اقفل التطبيق وافتحه تاني عشان السجل." else ""
+                                if (s.needsRestart) " اقفل التطبيق وافتحه تاني عشان الإعدادات والسجل تتطبق." else ""
                         },
                     )
                 }
