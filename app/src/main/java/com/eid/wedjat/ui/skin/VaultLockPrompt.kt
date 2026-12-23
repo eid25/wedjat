@@ -143,8 +143,12 @@ private fun askForFingerprint(
         val executor = activity.mainExecutor
         val prompt = BiometricPrompt.Builder(activity)
             .setTitle("فتح الخزنة")
-            .setSubtitle("بصمة الإصبع")
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            .setSubtitle("البصمة أو رمز الجهاز")
+            .setAllowedAuthenticators(
+                // A phone with no fingerprint enrolled still gets in with its PIN.
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+            )
             .setNegativeButton("إلغاء", executor) { _, _ -> onFail("اتلغى") }
             .build()
         prompt.authenticate(

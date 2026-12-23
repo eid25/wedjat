@@ -30,10 +30,22 @@ object Typosquat {
     private val typoTlds = setOf("cm", "om", "co", "ne", "rg", "con", "comm", "cm.eg")
 
     /** Characters people use to stand in for a letter, and the letter they stand for. */
-    private val homoglyphs = mapOf(
-        '0' to 'o', '1' to 'l', '3' to 'e', '4' to 'a', '5' to 's',
-        '6' to 'b', '7' to 't', '8' to 'b', '9' to 'g', '$' to 's',
-    )
+    private val homoglyphs: Map<Char, Char> = buildMap {
+        put('0', 'o'); put('1', 'l'); put('3', 'e'); put('4', 'a'); put('5', 's')
+        put('6', 'b'); put('7', 't'); put('8', 'b'); put('9', 'g'); put('$', 's')
+        // Cyrillic letters that render like Latin ones. `gооgle.com` with two
+        // Cyrillic o's is the whole trick: it looks right and is another domain.
+        put('а', 'a'); put('е', 'e'); put('о', 'o'); put('р', 'p'); put('с', 'c')
+        put('у', 'y'); put('х', 'x'); put('і', 'i'); put('ј', 'j'); put('ѕ', 's')
+        put('ԁ', 'd'); put('ӏ', 'l'); put('һ', 'h'); put('ԛ', 'q'); put('ԝ', 'w')
+        put('п', 'n'); put('ѵ', 'v')
+        // Greek letters with the same shape.
+        put('α', 'a'); put('ε', 'e'); put('ι', 'i'); put('κ', 'k'); put('ν', 'v')
+        put('ο', 'o'); put('ρ', 'p'); put('τ', 't'); put('υ', 'u'); put('χ', 'x')
+        put('γ', 'y')
+        // Latin letters outside ASCII.
+        put('ı', 'i'); put('ȷ', 'j'); put('ɑ', 'a'); put('ɡ', 'g'); put('ℓ', 'l')
+    }
 
     private val digraphs = listOf("rn" to "m", "vv" to "w", "ii" to "n", "cl" to "d")
 

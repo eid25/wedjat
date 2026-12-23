@@ -1,8 +1,6 @@
 package com.eid.wedjat.engine
 
-import android.app.KeyguardManager
 import android.content.Context
-import android.content.pm.PackageManager
 import com.eid.wedjat.core.BatchOneSettings
 import com.eid.wedjat.library.VaultLockPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,10 +35,18 @@ class VaultLock(
         _unlockedAt.value = null
     }
 
-    /** True when this phone can actually ask for a fingerprint. */
+    /**
+     * True when this phone can actually get the user through the gate.
+     *
+     * A fingerprint sensor with nothing enrolled is not enough: asking for a
+     * fingerprint nobody has would lock the vault for good. The device credential
+     * counts too, so a phone with a PIN and no fingerprint still has a way in.
+     */
     fun available(): Boolean {
-        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        val fingerprint = context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
-        return keyguard?.isDeviceSecure == true && fingerprint
+        val manager = context.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+        val authenticators = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val result = manager?.canAuthenticate(authenticators)
+        return result == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS
     }
 }

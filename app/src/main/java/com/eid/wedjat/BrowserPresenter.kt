@@ -500,8 +500,33 @@ class BrowserPresenter(
 
     init {
         extensions.askPermission = { askExtensionPermission(it) }
+        // The warning covers links and redirects, not only what was typed.
+        tabs.isLookalike = { url ->
+            if (!batch.typosquat.value) {
+                false
+            } else {
+                com.eid.wedjat.library.Typosquat.check(
+                    com.eid.wedjat.library.UrlTools.host(url),
+                ) != null
+            }
+        }
+        tabs.onLookalike = { url ->
+            val found = com.eid.wedjat.library.Typosquat.check(
+                com.eid.wedjat.library.UrlTools.host(url),
+            )
+            if (found != null) {
+                lookalike.value = com.eid.wedjat.ui.model.LookalikeUi(
+                    host = found.host,
+                    looksLike = found.looksLike,
+                    pending = url,
+                )
+            }
+        }
         trackCurrentPage()
     }
+
+    /** Set while the vault is open, so it locks itself when the timeout runs out. */
+    private var vaultLockJob: kotlinx.coroutines.Job? = null
 
     private val activeId get() = tabs.activeId.value
 
@@ -537,7 +562,7 @@ class BrowserPresenter(
         val pending = lookalike.value ?: return
         lookalike.value = null
         val id = activeId ?: return
-        tabs.navigate(id, pending.pending)
+        tabs.allowAndNavigate(id, pending.pending)
     }
 
     override fun cancelLookalike() {
@@ -628,6 +653,27 @@ class BrowserPresenter(
         screen.value = Screen.VAULT
         vaultMessage.value = null
         scope.launch { vault.load() }
+        scheduleVaultRelock()
+    }
+
+    /**
+     * The timeout also applies to a vault that is already open: an unlocked vault
+     * left on a table locks itself instead of staying open until the app restarts.
+     */
+    private fun scheduleVaultRelock() {
+        vaultLockJob?.cancel()
+        if (!vaultLock.available()) return
+        val since = vaultLock.unlockedAt.value ?: return
+        val wait = vaultLock.policy().deadline(since) - System.currentTimeMillis()
+        vaultLockJob = scope.launch {
+            kotlinx.coroutines.delay(wait.coerceAtLeast(0L) + 250L)
+            if (screen.value == Screen.VAULT) {
+                vaultLock.relock()
+                screen.value = Screen.BROWSER
+                vaultQuery.value = ""
+                vaultPrompt.value = true
+            }
+        }
     }
 
     override fun unlockVault() {
@@ -641,6 +687,7 @@ class BrowserPresenter(
     }
 
     override fun closeVault() {
+        vaultLockJob?.cancel()
         screen.value = Screen.BROWSER
         vaultMessage.value = null
         vaultQuery.value = ""

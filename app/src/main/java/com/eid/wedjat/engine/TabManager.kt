@@ -75,6 +75,15 @@ class TabManager(
     /** Set by the container: lets the vault see each new session's form fields. */
     var onSessionReady: ((String, GeckoSession) -> Unit)? = null
 
+    /** Asked before any page loads: true when the host looks like a fake. */
+    var isLookalike: ((String) -> Boolean)? = null
+
+    /** Told about a blocked lookalike, so the screen can offer "continue anyway". */
+    var onLookalike: ((String) -> Unit)? = null
+
+    /** URLs the user chose to open after seeing the warning. */
+    private val approvedUrls = mutableSetOf<String>()
+
     /** Told when a page crashed or a tab had to be replaced. */
     var onNotice: ((String) -> Unit)? = null
 
@@ -299,16 +308,30 @@ class TabManager(
         val before = _tabs.value.firstOrNull { it.id == tabId }?.url
         val session = live[tabId]
         if (session != null && sessions.crossesContainer(before, url)) {
-            // Containers on: another site is another cookie jar, so the tab gets a
-            // session in that site's own jar instead of carrying the old one along.
-            // Navigating is not closing: the old site keeps its login.
-            dropSession(tabId, clearCookies = false)
-            openSession(tabId, url, relaxed = false)
-            update(tabId) { it.copy(url = url) }
+            switchContainer(tabId, url)
             return
         }
         session?.loadUri(url)
         update(tabId) { it.copy(url = url) }
+    }
+
+    /**
+     * Opens [url] in the cookie jar of its own site.
+     *
+     * Links and redirects come through here too, not just the address bar: without
+     * it the first click on another site kept using the old site's jar.
+     * Navigating is not closing, so the old site keeps its login.
+     */
+    private fun switchContainer(tabId: String, url: String) {
+        update(tabId) { it.copy(url = url) }
+        dropSession(tabId, clearCookies = false)
+        openSession(tabId, url, relaxed = false)
+    }
+
+    /** Loads a URL the user chose to open after the lookalike warning. */
+    fun allowAndNavigate(tabId: String, url: String) {
+        approvedUrls += url
+        navigate(tabId, url)
     }
 
     /** Opens the current site again with tracking protection off for this tab only. */
@@ -518,7 +541,22 @@ class TabManager(
             override fun onLoadRequest(
                 session: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest,
-            ): GeckoResult<AllowOrDeny> = NavigationPolicy.decide(request)
+            ): GeckoResult<AllowOrDeny> {
+                val target = request.uri
+                val current = _tabs.value.firstOrNull { it.id == tabId }?.url.orEmpty()
+                // A link or a redirect to another site gets that site's own jar.
+                if (target.isNotBlank() && sessions.crossesContainer(current, target)) {
+                    switchContainer(tabId, target)
+                    return GeckoResult.deny()
+                }
+                // The warning has to cover links and redirects, not only typing.
+                val fake = isLookalike?.invoke(target) == true
+                if (fake && !approvedUrls.remove(target)) {
+                    onLookalike?.invoke(target)
+                    return GeckoResult.deny()
+                }
+                return NavigationPolicy.decide(request)
+            }
 
             override fun onLocationChange(
                 session: GeckoSession,
@@ -526,6 +564,12 @@ class TabManager(
                 perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean,
             ) {
+                val previous = _tabs.value.firstOrNull { it.id == tabId }?.url.orEmpty()
+                if (!url.isNullOrBlank() && sessions.crossesContainer(previous, url)) {
+                    // A redirect landed in the old jar; reopen the page in its own.
+                    switchContainer(tabId, url)
+                    return
+                }
                 update(tabId) { it.copy(url = url.orEmpty()) }
                 if (tabId == _activeId.value) {
                     SecurityWatch.checkAddress(url, ExtrasSettings.get(appContext).current.warnFakeSites)

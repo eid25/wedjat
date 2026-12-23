@@ -42,4 +42,21 @@ class ClipboardPolicyTest {
         assertEquals("متبمسحش", ClipboardPolicy.label(ClipboardPolicy.NEVER))
         assertEquals("دقيقة", ClipboardPolicy.label(60))
     }
+
+    @Test
+    fun theSameTextInANewerCopyIsNotOurs() {
+        // The user copied the same link again in another app: new clip, new stamp.
+        assertFalse(ClipboardPolicy.sameClip("https://a.example", "https://a.example", 100L, 200L))
+    }
+
+    @Test
+    fun ourOwnCopyIsStillOurs() {
+        assertTrue(ClipboardPolicy.sameClip("https://a.example", "https://a.example", 100L, 100L))
+    }
+
+    @Test
+    fun withoutAClipStampNothingIsCleared() {
+        assertFalse(ClipboardPolicy.sameClip("https://a.example", "https://a.example", null, null))
+        assertFalse(ClipboardPolicy.sameClip("https://a.example", "https://b.example", 100L, 100L))
+    }
 }

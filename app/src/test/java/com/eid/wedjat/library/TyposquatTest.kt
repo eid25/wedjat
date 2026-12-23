@@ -1,6 +1,7 @@
 package com.eid.wedjat.library
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -43,5 +44,20 @@ class TyposquatTest {
         assertNull(Typosquat.check("192.168.1.1"))
         assertNull(Typosquat.check("localhost"))
         assertNull(Typosquat.check(null))
+    }
+
+    @Test
+    fun cyrillicLookalikeLettersAreCaught() {
+        // "gооgle.com" with two Cyrillic o's: it looks like google.com and is not.
+        val found = Typosquat.check("g\u043E\u043Egle.com")
+        assertNotNull(found)
+        assertEquals("google.com", found!!.looksLike)
+    }
+
+    @Test
+    fun aGreekLookalikeIsCaughtToo() {
+        val found = Typosquat.check("\u03B1mazon.com")
+        assertNotNull(found)
+        assertEquals("amazon.com", found!!.looksLike)
     }
 }

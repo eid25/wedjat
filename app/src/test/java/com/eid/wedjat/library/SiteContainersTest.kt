@@ -47,4 +47,27 @@ class SiteContainersTest {
     fun `an ip address is its own jar`() {
         assertEquals("192.168.1.1", SiteContainers.siteKey("192.168.1.1"))
     }
+
+    @Test
+    fun twoSitesUnderAPrivateSuffixGetDifferentContainers() {
+        // alice.github.io and bob.github.io are two different sites.
+        assertNotEquals(
+            SiteContainers.siteKey("alice.github.io"),
+            SiteContainers.siteKey("bob.github.io"),
+        )
+        assertEquals("alice.github.io", SiteContainers.siteKey("alice.github.io"))
+        assertEquals("bob.github.io", SiteContainers.siteKey("bob.github.io"))
+    }
+
+    @Test
+    fun aPrivateSuffixStillGivesOneContainerPerSite() {
+        assertEquals(
+            SiteContainers.containerFor("alice.github.io", enabled = true),
+            SiteContainers.containerFor("gist.alice.github.io", enabled = true),
+        )
+        assertNotEquals(
+            SiteContainers.containerFor("alice.github.io", enabled = true),
+            SiteContainers.containerFor("bob.github.io", enabled = true),
+        )
+    }
 }

@@ -31,6 +31,24 @@ object ClipboardPolicy {
         return expected == current
     }
 
+    /**
+     * True only for the exact copy we made: same text and same clipboard entry.
+     *
+     * Text alone is not ownership. Copying the same link in another app makes the
+     * clipboard hold the same text again, and clearing that newer copy would be
+     * taking something that is not ours.
+     */
+    fun sameClip(
+        expected: String?,
+        current: String?,
+        expectedStamp: Long?,
+        currentStamp: Long?,
+    ): Boolean {
+        if (expected.isNullOrEmpty() || expected != current) return false
+        if (expectedStamp == null || currentStamp == null) return false
+        return expectedStamp == currentStamp
+    }
+
     fun label(seconds: Int): String = when (seconds) {
         NEVER -> "متبمسحش"
         15 -> "١٥ ثانية"

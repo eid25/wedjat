@@ -34,6 +34,19 @@ object SiteContainers {
     )
 
     /**
+     * Public suffixes under which any registered name is a site of its own, even
+     * though it has three labels: `alice.github.io` and `bob.github.io` are two
+     * different sites, so they must not share a jar. From the public suffix list.
+     */
+    private val PRIVATE_SUFFIXES = setOf(
+        "github.io", "gitlab.io", "githubusercontent.com", "blogspot.com",
+        "appspot.com", "pages.dev", "workers.dev", "vercel.app", "netlify.app",
+        "web.app", "firebaseapp.com", "herokuapp.com", "azurewebsites.net",
+        "cloudfront.net", "s3.amazonaws.com", "wordpress.com", "tumblr.com",
+        "myshopify.com", "glitch.me", "repl.co", "onrender.com", "fly.dev",
+    )
+
+    /**
      * The registrable part of a host: `news.bbc.co.uk` -> `bbc.co.uk`,
      * `m.facebook.com` -> `facebook.com`. Null when the host cannot own a container
      * (empty, a bare word such as `localhost`, or a single label).
@@ -50,11 +63,9 @@ object SiteContainers {
         if (labels.size < 2) return null
         if (labels.all { it.all { c -> c.isDigit() } }) return clean
         val lastTwo = labels.takeLast(2).joinToString(".")
-        return if (labels.size >= 3 && lastTwo in MULTI_PART) {
-            labels.takeLast(3).joinToString(".")
-        } else {
-            lastTwo
-        }
+        val threeLabels = labels.size >= 3 &&
+            (lastTwo in MULTI_PART || lastTwo in PRIVATE_SUFFIXES)
+        return if (threeLabels) labels.takeLast(3).joinToString(".") else lastTwo
     }
 
     /**

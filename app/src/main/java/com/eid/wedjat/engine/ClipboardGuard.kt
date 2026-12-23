@@ -28,6 +28,7 @@ class ClipboardGuard(
     fun copy(label: String, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        val stamp = clipboard.primaryClipDescription?.timestamp
         pending?.cancel()
         val seconds = timeoutSeconds()
         if (!ClipboardPolicy.shouldClear(seconds)) return
@@ -38,7 +39,8 @@ class ClipboardGuard(
                 ?.getItemAt(0)
                 ?.coerceToText(context)
                 ?.toString()
-            if (ClipboardPolicy.stillOurs(text, current)) {
+            val currentStamp = clipboard.primaryClipDescription?.timestamp
+            if (ClipboardPolicy.sameClip(text, current, stamp, currentStamp)) {
                 runCatching { clipboard.clearPrimaryClip() }
             }
         }
