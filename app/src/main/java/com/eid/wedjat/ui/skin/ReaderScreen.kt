@@ -220,7 +220,7 @@ private fun ReaderTopBar(
     reader.translationNote?.let { note ->
         Text(
             text = note,
-            color = tones.secondary,
+            color = tones.muted,
             fontFamily = Almarai,
             fontSize = 11.sp,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
