@@ -7,6 +7,11 @@ enum class Gesture(val id: String, val label: String) {
     SWIPE_UP("up", "سحب لفوق"),
     SWIPE_DOWN("down", "سحب لتحت"),
     TAP("tap", "ضغطة"),
+    DOUBLE_TAP("double_tap", "ضغطة مزدوجة"),
+    LONG_PRESS("long_press", "ضغط مطوّل"),
+    TWO_FINGER("two_finger", "شطب بإصبعين"),
+    L_SHAPE("l_shape", "حركة L"),
+    EDGE_SWIPE("edge_swipe", "سحب من الحرف"),
     ;
 
     companion object {
@@ -25,6 +30,9 @@ enum class GestureAction(val id: String, val label: String) {
     SEARCH("search", "بحث"),
     SCROLL_TOP("scroll_top", "أول الصفحة"),
     SCROLL_BOTTOM("scroll_bottom", "آخر الصفحة"),
+    TOGGLE_END("toggle_end", "أول/آخر الصفحة"),
+    COMMANDS("commands", "لوحة الأوامر"),
+    HISTORY_STRIP("history_strip", "شريط التاريخ"),
     ;
 
     companion object {
@@ -47,12 +55,22 @@ data class GestureBarConfig(
  */
 object GestureBar {
 
+    /**
+     * Two gestures may share an action on purpose: the second batch added a two
+     * finger swipe that goes back next to the right swipe, and an edge swipe that
+     * opens the tabs next to the up swipe. Both are the same job done a second way.
+     */
     val defaults: Map<Gesture, GestureAction> = linkedMapOf(
         Gesture.SWIPE_LEFT to GestureAction.FORWARD,
         Gesture.SWIPE_RIGHT to GestureAction.BACK,
         Gesture.SWIPE_UP to GestureAction.TABS,
         Gesture.SWIPE_DOWN to GestureAction.RELOAD,
         Gesture.TAP to GestureAction.SEARCH,
+        Gesture.DOUBLE_TAP to GestureAction.TOGGLE_END,
+        Gesture.LONG_PRESS to GestureAction.HISTORY_STRIP,
+        Gesture.L_SHAPE to GestureAction.COMMANDS,
+        Gesture.TWO_FINGER to GestureAction.BACK,
+        Gesture.EDGE_SWIPE to GestureAction.TABS,
     )
 
     fun default(): GestureBarConfig = GestureBarConfig()
@@ -69,15 +87,14 @@ object GestureBar {
     }
 
     /**
-     * Reads a stored config. Explicit bindings win; anything missing, unknown or
-     * duplicated falls back to a free default, so an older or corrupted value never
-     * leaves a gesture without an action or two gestures doing the same thing.
+     * Reads a stored config. Explicit bindings win; anything missing or unknown falls
+     * back to its default, so a value saved before a gesture existed still gives that
+     * gesture its action.
      */
     fun parse(raw: String?): GestureBarConfig {
         if (raw.isNullOrBlank()) return default()
         var enabled = true
         val explicit = LinkedHashMap<Gesture, GestureAction>()
-        val taken = HashSet<GestureAction>()
         raw.split(';').forEach { pair ->
             val key = pair.substringBefore('=').trim()
             val value = pair.substringAfter('=', "").trim()
@@ -87,33 +104,21 @@ object GestureBar {
             }
             val gesture = Gesture.of(key) ?: return@forEach
             val action = GestureAction.of(value) ?: return@forEach
-            if (!taken.add(action)) return@forEach
             explicit[gesture] = action
         }
         val bindings = LinkedHashMap<Gesture, GestureAction>()
-        Gesture.entries.forEach { gesture -> explicit[gesture]?.let { bindings[gesture] = it } }
         Gesture.entries.forEach { gesture ->
-            if (bindings.containsKey(gesture)) return@forEach
-            val preferred = defaults.getValue(gesture)
-            val pick = if (taken.add(preferred)) {
-                preferred
-            } else {
-                GestureAction.entries.firstOrNull { taken.add(it) } ?: preferred
-            }
-            bindings[gesture] = pick
+            bindings[gesture] = explicit[gesture] ?: defaults.getValue(gesture)
         }
         return GestureBarConfig(enabled = enabled, bindings = bindings)
     }
 
     /**
-     * Binds [action] to [gesture]. If another gesture already owns that action the two
-     * swap, so every gesture keeps working and nothing is silently dropped.
+     * Binds [action] to [gesture]. Two gestures may end up on the same action: the bar
+     * only reads one gesture at a time, so sharing never makes either one dead.
      */
     fun bind(config: GestureBarConfig, gesture: Gesture, action: GestureAction): GestureBarConfig {
         val next = LinkedHashMap(config.bindings)
-        val previous = next[gesture]
-        val owner = next.entries.firstOrNull { it.value == action && it.key != gesture }?.key
-        if (owner != null) next[owner] = previous ?: defaults.getValue(owner)
         next[gesture] = action
         return config.copy(bindings = next)
     }

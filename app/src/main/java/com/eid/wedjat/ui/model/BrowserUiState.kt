@@ -3,6 +3,7 @@ package com.eid.wedjat.ui.model
 import com.eid.wedjat.core.SearchEngine
 import com.eid.wedjat.library.ClipboardPolicy
 import com.eid.wedjat.library.GestureBarConfig
+import com.eid.wedjat.library.StripEntry
 import com.eid.wedjat.core.UiLang
 import com.eid.wedjat.engine.ReaderUi
 import com.eid.wedjat.engine.SavedPage
@@ -90,6 +91,9 @@ data class BrowserUiState(
     val vaultLockAvailable: Boolean = false,
     val vaultLockPrompt: Boolean = false,
     val lookalike: LookalikeUi? = null,
+    // Second feature batch.
+    val commandsOpen: Boolean = false,
+    val historyStrip: List<StripEntry>? = null,
 ) {
     val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeTabId }
     val canGoBack: Boolean get() = activeTab?.canGoBack == true

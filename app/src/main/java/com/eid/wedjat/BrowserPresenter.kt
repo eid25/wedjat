@@ -21,6 +21,12 @@ import com.eid.wedjat.engine.SearchController
 import com.eid.wedjat.engine.SearchEngines
 import com.eid.wedjat.engine.TabManager
 import com.eid.wedjat.library.BookmarkStore
+import com.eid.wedjat.library.Command
+import com.eid.wedjat.library.Commands
+import com.eid.wedjat.library.HistoryStrip
+import com.eid.wedjat.library.ScrollTarget
+import com.eid.wedjat.library.ScrollToggle
+import com.eid.wedjat.library.StripEntry
 import com.eid.wedjat.library.HistoryDays
 import com.eid.wedjat.library.HistoryStore
 import com.eid.wedjat.library.Suggestion
@@ -441,10 +447,30 @@ class BrowserPresenter(
         )
     }
 
+    private val commandsOpen = MutableStateFlow(false)
+    private val stripOpen = MutableStateFlow(false)
+
+    /** What the second batch puts over the page: the command panel and the strip. */
+    private data class OverlayUi(val commands: Boolean, val strip: List<StripEntry>?)
+
+    private val overlayUi: Flow<OverlayUi> = combine(
+        commandsOpen,
+        stripOpen,
+        tabs.sessionHistory,
+        tabs.sessionHistoryIndex,
+    ) { open, strip, history, index ->
+        OverlayUi(
+            commands = open,
+            strip = if (strip) HistoryStrip.build(history.map { it.url to it.title }, index) else null,
+        )
+    }
+
     val state: StateFlow<BrowserUiState> = combine(
         assembled,
         privacyUi,
-        combine(features, vaultUi, batchUi) { f, v, b -> Triple(f, v, b) },
+        combine(features, vaultUi, combine(batchUi, overlayUi) { b, o -> b to o }) { f, v, bo ->
+            Triple(f, v, bo)
+        },
         language.lang,
         libraryUi,
     ) { a, priv, both, lang, lib ->
@@ -481,14 +507,16 @@ class BrowserPresenter(
             readingList = both.first.pages,
             quotes = both.first.quotes,
             vault = both.second,
-            gestureBar = both.third.gestures,
-            containersEnabled = both.third.containers,
-            typosquatEnabled = both.third.typosquat,
-            clipboardSeconds = both.third.clipboardSeconds,
-            vaultTimeoutSeconds = both.third.vaultTimeout,
-            vaultLockAvailable = both.third.lockAvailable,
-            vaultLockPrompt = both.third.prompt,
-            lookalike = both.third.lookalike,
+            gestureBar = both.third.first.gestures,
+            containersEnabled = both.third.first.containers,
+            typosquatEnabled = both.third.first.typosquat,
+            clipboardSeconds = both.third.first.clipboardSeconds,
+            vaultTimeoutSeconds = both.third.first.vaultTimeout,
+            vaultLockAvailable = both.third.first.lockAvailable,
+            vaultLockPrompt = both.third.first.prompt,
+            lookalike = both.third.first.lookalike,
+            commandsOpen = both.third.second.commands,
+            historyStrip = both.third.second.strip,
             lang = lang,
             sheet = sheet.value,
             busy = a.extras.busy,
@@ -569,6 +597,14 @@ class BrowserPresenter(
         }
         if (lookalike.value != null) {
             lookalike.value = null
+            return true
+        }
+        if (commandsOpen.value) {
+            commandsOpen.value = false
+            return true
+        }
+        if (stripOpen.value) {
+            stripOpen.value = false
             return true
         }
         val now = state.value
@@ -829,6 +865,12 @@ class BrowserPresenter(
             com.eid.wedjat.library.GestureAction.SEARCH -> openSearch()
             com.eid.wedjat.library.GestureAction.SCROLL_TOP -> scrollPage(top = true)
             com.eid.wedjat.library.GestureAction.SCROLL_BOTTOM -> scrollPage(top = false)
+            com.eid.wedjat.library.GestureAction.TOGGLE_END -> {
+                val target = ScrollToggle.target(activeTab()?.scrollY ?: 0)
+                scrollPage(top = target == ScrollTarget.TOP)
+            }
+            com.eid.wedjat.library.GestureAction.COMMANDS -> openCommands()
+            com.eid.wedjat.library.GestureAction.HISTORY_STRIP -> openHistoryStrip()
         }
     }
 
@@ -842,6 +884,40 @@ class BrowserPresenter(
             }
             runCatching { session.panZoomController.scrollTo(x, y) }
         }
+    }
+
+    /* ------------------------- second feature batch ------------------------- */
+
+    override fun openCommands() { commandsOpen.value = true }
+
+    override fun closeCommands() { commandsOpen.value = false }
+
+    override fun runCommand(id: String) {
+        commandsOpen.value = false
+        when (Command.of(id)) {
+            Command.NEW_TAB -> newTab()
+            Command.RELOAD -> reload()
+            Command.CLOSE_TAB -> activeId?.let { closeTab(it) }
+            Command.BACK -> back()
+            Command.FORWARD -> forward()
+            Command.TABS -> openTabs()
+            Command.HISTORY -> openHistoryScreen()
+            Command.BOOKMARKS -> openBookmarks()
+            Command.DOWNLOADS -> openDownloads()
+            Command.FIND -> openFind()
+            Command.PRIVACY -> openPrivacy()
+            Command.SETTINGS -> openSettings()
+            null -> Unit
+        }
+    }
+
+    override fun openHistoryStrip() { stripOpen.value = true }
+
+    override fun closeHistoryStrip() { stripOpen.value = false }
+
+    override fun historyStripJump(index: Int) {
+        tabs.goToHistoryIndex(index)
+        stripOpen.value = false
     }
 
     override fun setGestureBarEnabled(enabled: Boolean) = batch.setGestureBarEnabled(enabled)

@@ -31,7 +31,7 @@ class GestureBarModelTest {
         val restored = GestureBar.parse("left=nonsense;up=back;tap=")
         assertEquals(Gesture.entries.size, restored.bindings.size)
         assertEquals(GestureAction.BACK, restored.bindings[Gesture.SWIPE_UP])
-        assertEquals(Gesture.entries.size, restored.bindings.values.toSet().size)
+        assertEquals(Gesture.entries.size, restored.bindings.size)
     }
 
     @Test
@@ -41,12 +41,31 @@ class GestureBarModelTest {
     }
 
     @Test
-    fun `binding an action that is taken swaps the two gestures`() {
+    fun `binding an action that is taken leaves the other gesture alone`() {
         val config = GestureBar.default()
-        val swapped = GestureBar.bind(config, Gesture.SWIPE_RIGHT, GestureAction.TABS)
-        assertEquals(GestureAction.TABS, swapped.bindings[Gesture.SWIPE_RIGHT])
-        assertEquals(GestureAction.BACK, swapped.bindings[Gesture.SWIPE_UP])
-        assertEquals(Gesture.entries.size, swapped.bindings.values.toSet().size)
+        val bound = GestureBar.bind(config, Gesture.SWIPE_RIGHT, GestureAction.TABS)
+        assertEquals(GestureAction.TABS, bound.bindings[Gesture.SWIPE_RIGHT])
+        assertEquals(GestureAction.TABS, bound.bindings[Gesture.SWIPE_UP])
+        assertEquals(Gesture.entries.size, bound.bindings.size)
+    }
+
+    @Test
+    fun `the second batch gestures come with their own defaults`() {
+        val config = GestureBar.default()
+        assertEquals(GestureAction.TOGGLE_END, config.bindings[Gesture.DOUBLE_TAP])
+        assertEquals(GestureAction.HISTORY_STRIP, config.bindings[Gesture.LONG_PRESS])
+        assertEquals(GestureAction.COMMANDS, config.bindings[Gesture.L_SHAPE])
+        assertEquals(GestureAction.BACK, config.bindings[Gesture.TWO_FINGER])
+        assertEquals(GestureAction.TABS, config.bindings[Gesture.EDGE_SWIPE])
+    }
+
+    @Test
+    fun `a value saved before the new gestures still reads back with them bound`() {
+        val old = "enabled=1;left=forward;right=back;up=tabs;down=reload;tap=search"
+        val restored = GestureBar.parse(old)
+        assertEquals(Gesture.entries.size, restored.bindings.size)
+        assertEquals(GestureAction.COMMANDS, restored.bindings[Gesture.L_SHAPE])
+        assertEquals(GestureAction.SEARCH, restored.bindings[Gesture.TAP])
     }
 
     @Test

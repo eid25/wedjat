@@ -111,6 +111,15 @@ interface BrowserActions : DownloadsActions, ReaderActions, SearchActions {
     fun continueToLookalike()
     fun cancelLookalike()
 
+    /* ------------------------- second feature batch ------------------------- */
+
+    fun openCommands()
+    fun closeCommands()
+    fun runCommand(id: String)
+    fun openHistoryStrip()
+    fun closeHistoryStrip()
+    fun historyStripJump(index: Int)
+
     fun setPrivacyFlag(flag: PrivacyFlag, value: Boolean)
     fun allowCurrentSite()
     fun removeAllowedSite(host: String)

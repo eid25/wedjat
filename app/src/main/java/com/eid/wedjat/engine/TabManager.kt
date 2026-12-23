@@ -117,6 +117,32 @@ class TabManager(
 
     fun session(tabId: String): GeckoSession? = live[tabId]
 
+    /** One page in the active tab's back-forward list, as GeckoView reports it. */
+    data class SessionHistoryEntry(val index: Int, val title: String, val url: String)
+
+    private val _sessionHistory = MutableStateFlow<List<SessionHistoryEntry>>(emptyList())
+
+    /** The back-forward list of the active tab; the mini history strip reads it. */
+    val sessionHistory: StateFlow<List<SessionHistoryEntry>> = _sessionHistory.asStateFlow()
+
+    private val _sessionHistoryIndex = MutableStateFlow(-1)
+
+    /** Where the active tab sits in that list. */
+    val sessionHistoryIndex: StateFlow<Int> = _sessionHistoryIndex.asStateFlow()
+
+    /** Jumps to a page already in the active tab's back-forward list. */
+    fun goToHistoryIndex(index: Int) {
+        val id = _activeId.value ?: return
+        val session = live[id] ?: return
+        if (index < 0) return
+        runCatching { session.gotoHistoryIndex(index) }
+    }
+
+    fun forgetSessionHistory() {
+        _sessionHistory.value = emptyList()
+        _sessionHistoryIndex.value = -1
+    }
+
     /** Pinned tabs first, then the order they were opened in. */
     private fun sorted(list: List<Tab>): List<Tab> =
         list.sortedWith(compareByDescending<Tab> { it.pinned }.thenBy { it.id })
@@ -577,6 +603,19 @@ class TabManager(
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 update(tabId) { it.copy(progress = 100) }
                 _tabs.value.firstOrNull { it.id == tabId }?.let { restoreScroll(tabId, it.scrollY) }
+            }
+        }
+
+        session.historyDelegate = object : GeckoSession.HistoryDelegate {
+            override fun onHistoryStateChange(
+                session: GeckoSession,
+                historyList: GeckoSession.HistoryDelegate.HistoryList,
+            ) {
+                if (tabId != _activeId.value) return
+                _sessionHistory.value = historyList.mapIndexed { index, item ->
+                    SessionHistoryEntry(index, item.title.orEmpty(), item.uri.orEmpty())
+                }
+                _sessionHistoryIndex.value = historyList.currentIndex
             }
         }
 
