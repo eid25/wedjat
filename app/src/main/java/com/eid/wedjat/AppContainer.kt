@@ -61,6 +61,7 @@ class AppContainer(context: Context) {
 
     private val downloads = DownloadManager(appContext, scope, companion)
     val tabs = TabManager(
+        appContext = appContext,
         sessions = SessionFactory(engine),
         storage = engine.runtime.storageController,
         counter = counter,

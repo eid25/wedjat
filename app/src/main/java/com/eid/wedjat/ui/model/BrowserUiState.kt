@@ -44,6 +44,9 @@ enum class EngineStatus { STARTING, READY, FAILED }
 
 enum class Screen { BROWSER, SETTINGS, DOWNLOADS, PRIVACY }
 
+/** The bottom sheet that is open, and which of its two lists it starts on. */
+data class SheetUi(val history: Boolean = false)
+
 data class BrowserUiState(
     val status: EngineStatus = EngineStatus.STARTING,
     val engineDetail: String = "",
@@ -71,6 +74,7 @@ data class BrowserUiState(
     val readingList: List<SavedPage> = emptyList(),
     val quotes: List<SavedQuote> = emptyList(),
     val lang: UiLang = UiLang.AR,
+    val sheet: SheetUi? = null,
 ) {
     val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeTabId }
     val canGoBack: Boolean get() = activeTab?.canGoBack == true

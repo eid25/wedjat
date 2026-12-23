@@ -64,6 +64,7 @@ interface TabPersistence {
  * it was.
  */
 class TabManager(
+    private val appContext: android.content.Context,
     private val sessions: SessionFactory,
     private val storage: org.mozilla.geckoview.StorageController,
     private val counter: AdBlockCounter,
@@ -486,6 +487,9 @@ class TabManager(
             ) {
                 update(tabId) { it.copy(url = url.orEmpty()) }
                 if (tabId == _activeId.value) {
+                    SecurityWatch.checkAddress(url, ExtrasSettings.get(appContext).current.warnFakeSites)
+                }
+                if (tabId == _activeId.value) {
                     val tab = _tabs.value.firstOrNull { it.id == tabId }
                     if (tab != null) recordHistory(url.orEmpty(), tab.title)
                 }
@@ -514,6 +518,19 @@ class TabManager(
 
             override fun onProgressChange(session: GeckoSession, progress: Int) {
                 update(tabId) { it.copy(progress = progress.coerceIn(0, 100)) }
+            }
+
+            override fun onSecurityChange(
+                session: GeckoSession,
+                info: GeckoSession.ProgressDelegate.SecurityInformation,
+            ) {
+                if (tabId == _activeId.value) {
+                    SecurityWatch.checkCertificate(
+                        _tabs.value.firstOrNull { it.id == tabId }?.url,
+                        info,
+                        ExtrasSettings.get(appContext).current.warnWeakCert,
+                    )
+                }
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {

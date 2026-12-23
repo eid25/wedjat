@@ -68,6 +68,7 @@ class BrowserPresenter(
     var onRequestVoice: (() -> Unit)? = null
 
     private val screen = MutableStateFlow(Screen.BROWSER)
+    private val sheet = MutableStateFlow<com.eid.wedjat.ui.model.SheetUi?>(null)
     private val busy = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
     val notificationsAllowed = MutableStateFlow(Notifications.allowed(context))
@@ -329,6 +330,7 @@ class BrowserPresenter(
             readingList = ft.pages,
             quotes = ft.quotes,
             lang = lang,
+            sheet = sheet.value,
             busy = a.extras.busy,
             message = a.extras.message,
         )
@@ -353,8 +355,55 @@ class BrowserPresenter(
     override fun forward() = activeId?.let { tabs.goForward(it) } ?: Unit
     override fun reload() = activeId?.let { tabs.reload(it) } ?: Unit
     override fun newTab() { tabs.newTab() }
-    override fun selectTab(tabId: String) = tabs.select(tabId)
+    override fun selectTab(tabId: String) {
+        tabs.select(tabId)
+        sheet.value = null
+    }
     override fun closeTab(tabId: String) = tabs.close(tabId)
+
+    override fun openTabs() { sheet.value = com.eid.wedjat.ui.model.SheetUi(history = false) }
+    override fun openHistory() { sheet.value = com.eid.wedjat.ui.model.SheetUi(history = true) }
+    override fun closeSheet() { sheet.value = null }
+
+    /**
+     * One Back press, in the order a person expects it: close what is on top, then
+     * step back through the page, and only then leave the app.
+     */
+    override fun handleBack(): Boolean {
+        val now = state.value
+        if (sheet.value != null) {
+            sheet.value = null
+            return true
+        }
+        if (now.search.imagesOpen) {
+            closeImageSearch()
+            return true
+        }
+        if (now.search.findOpen) {
+            closeFind()
+            return true
+        }
+        if (now.search.open) {
+            closeSearch()
+            return true
+        }
+        if (now.reader.visible) {
+            closeReader()
+            return true
+        }
+        when (now.screen) {
+            Screen.SETTINGS -> closeSettings()
+            Screen.DOWNLOADS -> closeDownloads()
+            Screen.PRIVACY -> closePrivacy()
+            Screen.BROWSER -> Unit
+        }
+        if (now.screen != Screen.BROWSER) return true
+        if (now.canGoBack) {
+            back()
+            return true
+        }
+        return false
+    }
 
     override fun openSettings() { screen.value = Screen.SETTINGS }
     override fun closeSettings() {
@@ -613,6 +662,11 @@ class BrowserPresenter(
 
     fun onVoiceUnavailable() {
         search.note("مفيش مساعد صوتي على الجهاز")
+    }
+
+    /** Shown when Back is pressed with nothing left to close. */
+    fun showExitHint() {
+        message.value = "دوس رجوع تاني للخروج"
     }
 
     fun onNotificationPermissionResult(granted: Boolean) {

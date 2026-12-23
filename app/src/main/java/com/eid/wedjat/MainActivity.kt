@@ -7,18 +7,23 @@ import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.eid.wedjat.core.UiLang
 import com.eid.wedjat.engine.EngineSurface
 import com.eid.wedjat.ui.BrowserHost
 import com.eid.wedjat.ui.theme.WedjatTheme
+import androidx.compose.ui.platform.LocalContext
 
 class MainActivity : ComponentActivity() {
 
@@ -68,10 +73,26 @@ class MainActivity : ComponentActivity() {
         container.start()
         setContent {
             val state by container.presenter.state.collectAsState()
+            val context = LocalContext.current
             // The interface follows the chosen language: Arabic right to left, English left to right.
             val direction = if (state.lang == UiLang.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 WedjatTheme {
+                    // One Back press closes what is on top or steps back through the
+                    // page; only a second press, soon after, leaves the app.
+                    var exitArmed by remember { mutableStateOf(false) }
+                    BackHandler(enabled = true) {
+                        if (container.presenter.handleBack()) {
+                            exitArmed = false
+                            return@BackHandler
+                        }
+                        if (exitArmed) {
+                            (context as? ComponentActivity)?.finish() ?: Unit
+                        } else {
+                            exitArmed = true
+                            container.presenter.showExitHint()
+                        }
+                    }
                     BrowserHost(
                         state = state,
                         actions = container.presenter,

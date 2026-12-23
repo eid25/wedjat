@@ -180,7 +180,7 @@ private fun Capsule(
     modifier: Modifier = Modifier,
 ) {
     var mode by remember { mutableStateOf(Mode.COMPACT) }
-    var sheetOpen by remember { mutableStateOf(false) }
+    val sheetOpen = state.sheet != null
 
     // Hide on scroll down, come back on scroll up or when scrolling stops.
     var hidden by remember { mutableStateOf(false) }
@@ -261,7 +261,14 @@ private fun Capsule(
                 AddressField(
                     initial = state.activeTab?.url.orEmpty(),
                     palette = palette,
+                    suggestions = state.search.suggestions,
                     modifier = Modifier.weight(1f),
+                    onQuery = { text -> actions.searchQuery(text) },
+                    onPick = { text ->
+                        actions.navigate(text)
+                        actions.searchClearMessage()
+                        mode = Mode.COMPACT
+                    },
                     onSubmit = { text ->
                         actions.navigate(text)
                         mode = Mode.COMPACT
@@ -282,11 +289,43 @@ private fun Capsule(
                 TabsChip(
                     count = state.tabs.size,
                     palette = palette,
-                    onClick = { sheetOpen = true },
+                    onClick = { actions.openTabs() },
                 )
             }
 
             MenuButton(palette = palette, actions = actions)
+        }
+
+        if (mode == Mode.EDITING && state.search.suggestions.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp),
+            ) {
+                state.search.suggestions.take(6).forEach { suggestion ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                actions.navigate(suggestion)
+                                actions.searchClearMessage()
+                                mode = Mode.COMPACT
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = suggestion,
+                            color = palette.ink,
+                            fontFamily = Almarai,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
 
         if (sheetOpen) {
@@ -295,7 +334,8 @@ private fun Capsule(
                 actions = actions,
                 palette = palette,
                 lang = state.lang,
-                onDismiss = { sheetOpen = false },
+                historyStart = state.sheet?.history == true,
+                onDismiss = { actions.closeSheet() },
             )
         }
     }
@@ -507,6 +547,13 @@ private fun MenuButton(palette: WedjatColors, actions: BrowserActions) {
                 },
             )
             DropdownMenuItem(
+                text = { Text("السجل", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openHistory()
+                },
+            )
+            DropdownMenuItem(
                 text = { Text("التنزيلات", fontFamily = Almarai) },
                 onClick = {
                     open = false
@@ -542,7 +589,10 @@ private fun MenuButton(palette: WedjatColors, actions: BrowserActions) {
 private fun AddressField(
     initial: String,
     palette: WedjatColors,
+    suggestions: List<String>,
     modifier: Modifier = Modifier,
+    onQuery: (String) -> Unit,
+    onPick: (String) -> Unit,
     onSubmit: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf(initial) }
@@ -554,7 +604,12 @@ private fun AddressField(
     }
     BasicTextField(
         value = text,
-        onValueChange = { text = it },
+        onValueChange = { typed ->
+            text = typed
+            // The field is the only place a person types a search: the suggestions
+            // come from the same controller the search overlay uses.
+            onQuery(typed)
+        },
         singleLine = true,
         textStyle = TextStyle(
             color = palette.ink,

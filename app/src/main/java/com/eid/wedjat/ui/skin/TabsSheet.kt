@@ -73,11 +73,12 @@ internal fun TabsSheet(
     actions: BrowserActions,
     palette: WedjatColors,
     lang: UiLang = UiLang.AR,
+    historyStart: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val text = TabsText.of(lang)
     var query by remember { mutableStateOf("") }
-    var historyOpen by remember { mutableStateOf(false) }
+    var historyOpen by remember(historyStart) { mutableStateOf(historyStart) }
     var groupEditorFor by remember { mutableStateOf<String?>(null) }
 
     val scrim by animateFloatAsState(

@@ -12,6 +12,10 @@ interface BrowserActions : DownloadsActions, ReaderActions, SearchActions {
     fun selectTab(tabId: String)
     fun closeTab(tabId: String)
 
+    fun openTabs()
+    fun openHistory()
+    fun closeSheet()
+    fun handleBack(): Boolean
     fun openSettings()
     fun closeSettings()
     fun openDownloads()

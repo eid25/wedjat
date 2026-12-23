@@ -32,6 +32,7 @@ class EngineProvider(
 ) {
 
     private val privacy: PrivacySettings = PrivacySettings.get(context)
+    private val extras: ExtrasSettings = ExtrasSettings.get(context)
 
     val runtime: GeckoRuntime by lazy {
         val blocking = ContentBlocking.Settings.Builder()
@@ -105,6 +106,13 @@ class EngineProvider(
             add(Triple("privacy.resistFingerprinting", privacy.resistFingerprinting.value, true))
             add(Triple("privacy.fingerprintingProtection", privacy.resistFingerprinting.value, true))
             add(Triple("privacy.trackingprotection.enabled", privacy.blockAds.value, true))
+            // DNS over HTTPS: mode 2 is "TRR first, fall back to the system resolver".
+            add(Triple("network.trr.mode", if (extras.current.dohEnabled) 2 else 0, false))
+            add(Triple("network.trr.uri", ExtrasSettings.dohUri(extras.current.dohProvider), false))
+            // A disabled peer connection cannot leak the local address around a VPN.
+            add(Triple("media.peerconnection.enabled", !extras.current.blockWebRtc, true))
+            // Data saver: ask sites for the lighter variant of what they have.
+            add(Triple("network.http.accept.default", extras.current.dataSaver, true))
         }
         prefs.forEach { (name, value, isBoolean) ->
             runCatching {
@@ -124,6 +132,16 @@ class EngineProvider(
             }.onFailure { Log.w(TAG, "pref $name: ${it.message}") }
         }
         Log.i(TAG, "privacy prefs applied: images=${imagesBlocked()} js=${!privacy.blockScripts.value}")
+    }
+
+    /** Clears the network and image caches; the rest of the data is untouched. */
+    fun clearCaches(onDone: (() -> Unit)? = null) {
+        runCatching {
+            runtime.storageController.clearData(
+                org.mozilla.geckoview.StorageController.ClearFlags.ALL_CACHES,
+            )
+        }.onSuccess { onDone?.invoke() }
+            .onFailure { Log.w(TAG, "clear caches: ${it.message}") }
     }
 
     private fun imagesBlocked(): Boolean =
