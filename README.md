@@ -6,9 +6,24 @@
 A private Android browser built on Firefox's engine (GeckoView). Ad blocking is
 not an optional add-on: it is the point.
 
-**آخر إصدار / latest release:** [v0.3.3](https://github.com/eid25/wedjat/releases/tag/v0.3.3)
+**آخر إصدار / latest release:** [v0.6.2](https://github.com/eid25/wedjat/releases/tag/v0.6.2)
 
 ---
+
+## الجديد في 0.6.2 · New in 0.6.2
+
+**عربي** — إصلاحات: الخزنة ما بقتش تفقد الباسوردات لو كانت مقفولة وانت بتحفظ، والملف
+بقى بيتكتب في خطوة واحدة؛ الباسورد مابيتكتبش في حقل جوّه إطار من موقع تاني؛ لينكات
+http/https من تطبيقات تانية بتفتح في تاب؛ «امسح عند القفل» بقى بيشتغل لما التطبيق
+يتقفل فعلًا مش لما تتنقل لتطبيق تاني؛ DoH وData Saver بقوا شغالين فعلًا؛ والاستعادة
+بقت بتنضّف ملفات WAL/SHM القديمة. التفاصيل في [docs/releases/v0.6.2.md](docs/releases/v0.6.2.md).
+
+**English** — fixes: a locked vault can no longer lose the saved passwords when you
+save a new one, and the vault file is replaced in one step; a password is never typed
+into a field that belongs to another site's frame; http/https links from other apps
+open in a tab; "clear on close" runs when the app actually closes, not when you switch
+apps; DNS over HTTPS and data saver really apply; a restore cleans up stale WAL/SHM
+files. Details in [docs/releases/v0.6.2.md](docs/releases/v0.6.2.md).
 
 ## عربي
 
