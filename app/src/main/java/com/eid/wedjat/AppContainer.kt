@@ -72,6 +72,9 @@ class AppContainer(context: Context) {
         persistence = PrefsTabPersistence(appContext),
     )
 
+    val vault = com.eid.wedjat.engine.PasswordVault(appContext)
+    val vaultAutofill = com.eid.wedjat.engine.VaultAutofill(vault)
+
     private val library = ReadingLibrary(appContext)
     private val engines = EngineStore(appContext)
     private val reader = ReaderController(appContext, tabs, companion, library, scope)
@@ -92,6 +95,8 @@ class AppContainer(context: Context) {
         search = search,
         library = library,
         engines = engines,
+        vault = vault,
+        vaultAutofill = vaultAutofill,
         language = language,
         scope = scope,
     )
@@ -103,6 +108,10 @@ class AppContainer(context: Context) {
         // A PDF that should be read rather than saved opens as a tab instead.
         downloads.onOpenInBrowser = { url -> tabs.newTab(url) }
         downloads.lang = language.lang.value
+        tabs.onSessionReady = { tabId, session -> vaultAutofill.attach(tabId, session) }
+        presenter.bindVault()
+        tabs.onNotice = { text -> presenter.showNotice(text) }
+        tabs.onNoTabs = { tabs.newTab(HOME_URL) }
         scope.launch {
             language.lang.collect { lang -> downloads.lang = lang }
         }
@@ -149,6 +158,6 @@ class AppContainer(context: Context) {
     }
 
     companion object {
-        const val HOME_URL = "https://example.com"
+        const val HOME_URL = "https://duckduckgo.com"
     }
 }

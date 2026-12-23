@@ -75,6 +75,15 @@ class TabManager(
     private val persistence: TabPersistence = TabPersistence.None,
 ) {
 
+    /** Set by the container: lets the vault see each new session's form fields. */
+    var onSessionReady: ((String, GeckoSession) -> Unit)? = null
+
+    /** Told when a page crashed or a tab had to be replaced. */
+    var onNotice: ((String) -> Unit)? = null
+
+    /** Called when the last tab is closed, so the app can open a fresh one. */
+    var onNoTabs: (() -> Unit)? = null
+
     private val seq = AtomicLong(1)
     private val live = mutableMapOf<String, GeckoSession>()
     private val lastUsed = mutableMapOf<String, Long>()
@@ -120,11 +129,12 @@ class TabManager(
         relaxed: Boolean = false,
         background: Boolean = false,
         groupId: String? = null,
+        privateMode: Boolean = false,
     ): String {
         val id = "tab-" + seq.getAndIncrement()
         _tabs.update { it + Tab(id = id, url = url.orEmpty(), groupId = groupId) }
         ensureRoom(keep = if (background) _activeId.value else id)
-        val session = openSession(id, url, relaxed)
+        val session = openSession(id, url, relaxed, privateMode)
         if (session == null) {
             _tabs.update { list -> list.map { if (it.id == id) it.copy(live = false) else it } }
         }
@@ -170,6 +180,7 @@ class TabManager(
                 _activeId.value = null
             }
         }
+        if (_tabs.value.isEmpty()) onNoTabs?.invoke()
         save()
     }
 
@@ -431,12 +442,20 @@ class TabManager(
 
     /* ------------------------------ internals ------------------------------ */
 
-    private fun openSession(tabId: String, url: String?, relaxed: Boolean): GeckoSession? {
+    private fun openSession(
+        tabId: String,
+        url: String?,
+        relaxed: Boolean,
+        privateMode: Boolean = false,
+    ): GeckoSession? {
         return runCatching {
             val session = sessions.create(
-                contextId = tabId,
+                // One context id for every ordinary tab: logins and cookies are the
+                // browser's, not each tab's. Private tabs keep their own jar.
+                contextId = if (privateMode) tabId else SHARED_CONTEXT,
                 allowJavascript = !settings.blockScripts.value,
                 trackingProtection = !relaxed,
+                privateMode = privateMode,
             )
             live[tabId] = session
             lastUsed[tabId] = touch.getAndIncrement()
@@ -452,7 +471,17 @@ class TabManager(
             it.close()
         }
         if (settings.clearOnClose.value) {
-            runCatching { storage.clearDataForSessionContext(tabId) }
+            // One cookie jar for the browser means "clear on close" can only mean the
+            // site you were on: drop that host's cookies, not the whole jar.
+            val host = PrivacySettings.normalizeHost(_tabs.value.firstOrNull { it.id == tabId }?.url)
+            if (host != null) {
+                runCatching {
+                    storage.clearDataFromHost(
+                        host,
+                        org.mozilla.geckoview.StorageController.ClearFlags.COOKIES,
+                    )
+                }
+            }
         }
         counter.forget(tabId)
     }
@@ -573,9 +602,14 @@ class TabManager(
             }
 
             override fun onCrash(session: GeckoSession) {
+                val url = _tabs.value.firstOrNull { it.id == tabId }?.url
                 update(tabId) { it.copy(live = false) }
-                live.remove(tabId)
-                counter.forget(tabId)
+                dropSession(tabId)
+                onNotice?.invoke("الصفحة وقعت — بعيد تحميلها")
+                if (tabId == _activeId.value) {
+                    select(tabId)
+                    if (!url.isNullOrBlank()) live[tabId]?.loadUri(url)
+                }
             }
         }
 
@@ -603,6 +637,7 @@ class TabManager(
         }
 
         ublock?.let { counter.attach(tabId, session, it) }
+        onSessionReady?.invoke(tabId, session)
     }
 
     private fun update(tabId: String, block: (Tab) -> Tab) {
@@ -621,6 +656,9 @@ class TabManager(
 
     companion object {
         private const val TAG = "Wedjat"
+
+        /** Every ordinary tab shares this context id, so cookies and logins are shared. */
+        const val SHARED_CONTEXT = "wedjat-shared"
 
         /** Sessions kept open at once. The tab list itself has no cap. */
         const val MAX_LIVE_SESSIONS = 4

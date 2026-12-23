@@ -59,6 +59,8 @@ class BrowserPresenter(
     private val search: SearchController,
     private val library: ReadingLibrary,
     private val engines: EngineStore,
+    private val vault: com.eid.wedjat.engine.PasswordVault,
+    private val vaultAutofill: com.eid.wedjat.engine.VaultAutofill,
     private val language: LanguageStore,
     private val scope: CoroutineScope,
 ) : BrowserActions {
@@ -66,9 +68,13 @@ class BrowserPresenter(
     var onRequestNotifications: (() -> Unit)? = null
     var onPickExtensionFile: (() -> Unit)? = null
     var onRequestVoice: (() -> Unit)? = null
+    var onPickVaultFile: (() -> Unit)? = null
 
     private val screen = MutableStateFlow(Screen.BROWSER)
     private val sheet = MutableStateFlow<com.eid.wedjat.ui.model.SheetUi?>(null)
+    private val vaultQuery = MutableStateFlow("")
+    private val vaultMessage = MutableStateFlow<String?>(null)
+    private val vaultOffer = MutableStateFlow<com.eid.wedjat.engine.VaultAutofill.Offer?>(null)
     private val busy = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
     val notificationsAllowed = MutableStateFlow(Notifications.allowed(context))
@@ -272,6 +278,43 @@ class BrowserPresenter(
         )
     }.stateIn(scope, SharingStarted.Eagerly, DownloadUiState())
 
+    private val vaultUi = combine(
+        vault.entries,
+        vaultQuery,
+        vaultMessage,
+        vault.error,
+        vaultOffer,
+    ) { entries, query, msg, error, offer ->
+        val needle = query.trim().lowercase()
+        val rows = entries.filter {
+            needle.isEmpty() ||
+                it.title.lowercase().contains(needle) ||
+                it.username.lowercase().contains(needle) ||
+                it.host.lowercase().contains(needle)
+        }.map { com.eid.wedjat.ui.model.VaultRow(it.id, it.title, it.username, it.host, it.password.isNotBlank()) }
+        com.eid.wedjat.ui.model.VaultUi(
+            rows = rows,
+            query = query,
+            message = msg,
+            error = error,
+            offer = when (val o = offer) {
+                is com.eid.wedjat.engine.VaultAutofill.Offer.Fill -> com.eid.wedjat.ui.model.VaultOfferUi(
+                    host = o.host,
+                    save = false,
+                    rows = o.entries.map {
+                        com.eid.wedjat.ui.model.VaultRow(it.id, it.title, it.username, it.host, true)
+                    },
+                )
+                is com.eid.wedjat.engine.VaultAutofill.Offer.Save -> com.eid.wedjat.ui.model.VaultOfferUi(
+                    host = o.host,
+                    save = true,
+                    username = o.username,
+                )
+                null -> null
+            },
+        )
+    }
+
     private val features = combine(
         reader.state,
         search.state,
@@ -294,9 +337,9 @@ class BrowserPresenter(
     val state: StateFlow<BrowserUiState> = combine(
         assembled,
         privacyUi,
-        features,
+        combine(features, vaultUi) { f, v -> f to v },
         language.lang,
-    ) { a, priv, ft, lang ->
+    ) { a, priv, both, lang ->
         BrowserUiState(
             status = when (a.core.boot) {
                 Boot.Starting -> EngineStatus.STARTING
@@ -325,10 +368,11 @@ class BrowserPresenter(
             closedCount = a.meta.closedCount,
             downloads = a.downloads,
             privacy = priv,
-            reader = ft.reader,
-            search = ft.search,
-            readingList = ft.pages,
-            quotes = ft.quotes,
+            reader = both.first.reader,
+            search = both.first.search,
+            readingList = both.first.pages,
+            quotes = both.first.quotes,
+            vault = both.second,
             lang = lang,
             sheet = sheet.value,
             busy = a.extras.busy,
@@ -395,6 +439,7 @@ class BrowserPresenter(
             Screen.SETTINGS -> closeSettings()
             Screen.DOWNLOADS -> closeDownloads()
             Screen.PRIVACY -> closePrivacy()
+            Screen.VAULT -> closeVault()
             Screen.BROWSER -> Unit
         }
         if (now.screen != Screen.BROWSER) return true
@@ -412,6 +457,77 @@ class BrowserPresenter(
     }
 
     override fun openDownloads() { screen.value = Screen.DOWNLOADS }
+    override fun openVault() {
+        screen.value = Screen.VAULT
+        vaultMessage.value = null
+        scope.launch { vault.load() }
+    }
+
+    override fun closeVault() {
+        screen.value = Screen.BROWSER
+        vaultMessage.value = null
+        vaultQuery.value = ""
+    }
+
+    override fun vaultSearch(query: String) { vaultQuery.value = query }
+
+    override fun vaultSave(title: String, url: String, username: String, password: String) {
+        if (password.isBlank()) {
+            vaultMessage.value = "الباسورد فاضي"
+            return
+        }
+        scope.launch {
+            vault.add(
+                com.eid.wedjat.engine.VaultEntry(
+                    id = "",
+                    title = title.ifBlank { PrivacySettings.normalizeHost(url).orEmpty() },
+                    username = username,
+                    password = password,
+                    url = if (url.startsWith("http")) url else "https://${url.trim()}",
+                ),
+            )
+            vaultMessage.value = "اتحفظ"
+        }
+    }
+
+    override fun vaultFill(id: String) {
+        val entry = vault.entries.value.firstOrNull { it.id == id } ?: return
+        val session = activeId?.let { tabs.session(it) }
+        vaultAutofill.fill(session, entry)
+        vaultMessage.value = "عبّيت ${entry.username.ifBlank { entry.title }}"
+    }
+
+    override fun vaultDelete(id: String) {
+        scope.launch {
+            vault.remove(id)
+            vaultMessage.value = "اتمسح"
+        }
+    }
+
+    override fun vaultGenerate(): String = vault.generate()
+
+    override fun vaultExport() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Wedjat passwords")
+            putExtra(Intent.EXTRA_TEXT, vault.exportJson())
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(Intent.createChooser(intent, "تصدير الباسوردات"))
+    }
+
+    override fun vaultImport() { onPickVaultFile?.invoke() }
+
+    override fun vaultAcceptSave() {
+        val offer = vaultOffer.value as? com.eid.wedjat.engine.VaultAutofill.Offer.Save ?: return
+        scope.launch {
+            vaultAutofill.save(offer.host, offer.username, offer.password)
+            vaultOffer.value = null
+        }
+    }
+
+    override fun vaultDismissOffer() { vaultOffer.value = null }
+
     override fun openPrivacy() { screen.value = Screen.PRIVACY }
     override fun closePrivacy() { screen.value = Screen.SETTINGS }
 
@@ -664,6 +780,11 @@ class BrowserPresenter(
         search.note("مفيش مساعد صوتي على الجهاز")
     }
 
+    /** Engine events that deserve a word: a crashed page, a reopened tab. */
+    fun showNotice(text: String) {
+        message.value = text
+    }
+
     /** Shown when Back is pressed with nothing left to close. */
     fun showExitHint() {
         message.value = "دوس رجوع تاني للخروج"
@@ -672,6 +793,33 @@ class BrowserPresenter(
     fun onNotificationPermissionResult(granted: Boolean) {
         notificationsAllowed.value = granted
         message.value = if (granted) "الإشعارات اتفعّلت" else "الإشعارات مقفولة من إعدادات أندرويد"
+    }
+
+    /** Reads a picked file and imports whatever the vault can recognise in it. */
+    fun importVaultFrom(uri: String) {
+        scope.launch {
+            val text = runCatching {
+                context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
+                    input.readBytes().toString(Charsets.UTF_8)
+                }
+            }.getOrNull()
+            if (text.isNullOrBlank()) {
+                vaultMessage.value = "مش قادر أقرا الملف"
+                return@launch
+            }
+            val added = vault.import(text)
+            vaultMessage.value = when {
+                added < 0 -> "الملف مش بصيغة معروفة (JSON أو CSV)"
+                added == 0 -> "مفيش باسوردات في الملف"
+                else -> "اتضاف $added باسورد"
+            }
+        }
+    }
+
+    /** Called once at startup so a page can offer to fill or save. */
+    fun bindVault() {
+        vaultAutofill.onOffer = { offer -> vaultOffer.value = offer }
+        vaultAutofill.onSaved = { text -> vaultMessage.value = text }
     }
 
     private fun run(label: String, block: suspend () -> Unit) {

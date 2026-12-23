@@ -97,6 +97,10 @@ fun WedjatSkin(
             DownloadsScreen(state = state.downloads, actions = actions, palette = palette)
             return
         }
+        Screen.VAULT -> {
+            VaultScreen(state = state.vault, actions = actions, palette = palette, lang = state.lang)
+            return
+        }
         Screen.PRIVACY -> {
             PrivacyScreen(
                 state = state.privacy,
@@ -558,6 +562,13 @@ private fun MenuButton(palette: WedjatColors, actions: BrowserActions) {
                 onClick = {
                     open = false
                     actions.openDownloads()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("الباسوردات", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openVault()
                 },
             )
             DropdownMenuItem(

@@ -42,7 +42,7 @@ data class ExtensionUi(
 
 enum class EngineStatus { STARTING, READY, FAILED }
 
-enum class Screen { BROWSER, SETTINGS, DOWNLOADS, PRIVACY }
+enum class Screen { BROWSER, SETTINGS, DOWNLOADS, PRIVACY, VAULT }
 
 /** The bottom sheet that is open, and which of its two lists it starts on. */
 data class SheetUi(val history: Boolean = false)
@@ -75,6 +75,7 @@ data class BrowserUiState(
     val quotes: List<SavedQuote> = emptyList(),
     val lang: UiLang = UiLang.AR,
     val sheet: SheetUi? = null,
+    val vault: VaultUi = VaultUi(),
 ) {
     val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeTabId }
     val canGoBack: Boolean get() = activeTab?.canGoBack == true
