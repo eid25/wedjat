@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import com.eid.wedjat.core.SettingsStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,7 +41,17 @@ class ExtensionManager(
     private val _extensions = MutableStateFlow<List<InstalledExtension>>(emptyList())
     val extensions: StateFlow<List<InstalledExtension>> = _extensions.asStateFlow()
 
-    /** Accept install/update prompts automatically: the user is the one who asked to install. */
+    /**
+     * Answers GeckoView's install/update prompts. The built-in blocker is the one
+     * exception (the app ships it); everything else waits for the user's answer,
+     * and a missing or failed answer is a refusal, never a silent yes.
+     */
+    var askPermission: (suspend (ExtensionPermissionRequest) -> Boolean)? = null
+
+    private val scope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
+    )
+
     fun installPromptDelegate() {
         controller.promptDelegate = object : WebExtensionController.PromptDelegate {
             override fun onInstallPromptRequest(
@@ -48,17 +59,60 @@ class ExtensionManager(
                 permissions: Array<out String>,
                 origins: Array<out String>,
                 dataCollectionPermissions: Array<out String>,
-            ): GeckoResult<WebExtension.PermissionPromptResponse> =
-                GeckoResult.fromValue(WebExtension.PermissionPromptResponse(true, true, true))
+            ): GeckoResult<WebExtension.PermissionPromptResponse> {
+                val result = GeckoResult<WebExtension.PermissionPromptResponse>()
+                val request = request(extension, permissions, origins, dataCollectionPermissions, false)
+                if (!request.needsUserDecision) {
+                    result.complete(WebExtension.PermissionPromptResponse(true, true, true))
+                    return result
+                }
+                scope.launch {
+                    val allowed = runCatching { askPermission?.invoke(request) ?: false }
+                        .getOrDefault(false)
+                    result.complete(
+                        WebExtension.PermissionPromptResponse(allowed, allowed, allowed),
+                    )
+                }
+                return result
+            }
 
             override fun onUpdatePrompt(
                 extension: WebExtension,
                 permissions: Array<out String>,
                 origins: Array<out String>,
                 dataCollectionPermissions: Array<out String>,
-            ): GeckoResult<AllowOrDeny> = GeckoResult.allow()
+            ): GeckoResult<AllowOrDeny> {
+                val result = GeckoResult<AllowOrDeny>()
+                val request = request(extension, permissions, origins, dataCollectionPermissions, true)
+                if (!request.needsUserDecision) {
+                    result.complete(AllowOrDeny.ALLOW)
+                    return result
+                }
+                scope.launch {
+                    val allowed = runCatching { askPermission?.invoke(request) ?: false }
+                        .getOrDefault(false)
+                    result.complete(if (allowed) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
+                }
+                return result
+            }
         }
     }
+
+    private fun request(
+        extension: WebExtension,
+        permissions: Array<out String>,
+        origins: Array<out String>,
+        dataCollection: Array<out String>,
+        update: Boolean,
+    ) = ExtensionPermissionRequest(
+        extensionId = extension.id,
+        name = runCatching { extension.metaData?.name }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: extension.id,
+        isUpdate = update,
+        permissions = permissions.toList(),
+        origins = origins.toList(),
+        dataCollection = dataCollection.toList(),
+    )
 
     suspend fun installBuiltInUblock(): WebExtension {
         val ext = controller.ensureBuiltIn(UBLOCK_URI, UBLOCK_ID).await()

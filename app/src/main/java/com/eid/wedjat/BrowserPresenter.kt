@@ -50,6 +50,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -377,6 +378,29 @@ class BrowserPresenter(
         Assembled(c, ch, ex, meta, dl)
     }
 
+    /** The extension question waiting for an answer, if any. */
+    private val _extensionPrompt = MutableStateFlow<com.eid.wedjat.engine.ExtensionPermissionRequest?>(null)
+    val extensionPrompt: StateFlow<com.eid.wedjat.engine.ExtensionPermissionRequest?> =
+        _extensionPrompt.asStateFlow()
+
+    private var extensionAnswer: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
+    private suspend fun askExtensionPermission(
+        request: com.eid.wedjat.engine.ExtensionPermissionRequest,
+    ): Boolean {
+        val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        extensionAnswer = answer
+        _extensionPrompt.value = request
+        val allowed = kotlinx.coroutines.withTimeoutOrNull(120_000) { answer.await() } ?: false
+        _extensionPrompt.value = null
+        extensionAnswer = null
+        return allowed
+    }
+
+    override fun allowExtensionInstall() { extensionAnswer?.complete(true) }
+
+    override fun denyExtensionInstall() { extensionAnswer?.complete(false) }
+
     val state: StateFlow<BrowserUiState> = combine(
         assembled,
         privacyUi,
@@ -427,6 +451,7 @@ class BrowserPresenter(
     }.stateIn(scope, SharingStarted.Eagerly, BrowserUiState())
 
     init {
+        extensions.askPermission = { askExtensionPermission(it) }
         trackCurrentPage()
     }
 

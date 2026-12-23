@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
         container.start()
         setContent {
             val state by container.presenter.state.collectAsState()
+            val extensionPrompt by container.presenter.extensionPrompt.collectAsState()
             val context = LocalContext.current
             // The interface follows the chosen language: Arabic right to left, English left to right.
             val direction = if (state.lang == UiLang.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -102,6 +103,7 @@ class MainActivity : ComponentActivity() {
                     BrowserHost(
                         state = state,
                         actions = container.presenter,
+                        extensionPrompt = extensionPrompt,
                         engine = { modifier ->
                             EngineSurface(
                                 tabId = state.activeTabId,

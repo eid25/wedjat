@@ -16,6 +16,7 @@ fun BrowserHost(
     state: BrowserUiState,
     actions: BrowserActions,
     engine: @Composable (Modifier) -> Unit,
+    extensionPrompt: com.eid.wedjat.engine.ExtensionPermissionRequest? = null,
 ) {
     // Back belongs to whatever is on top. While a screen, the reader or a sheet is
     // open, the page's own history must not swallow the press.
@@ -24,5 +25,5 @@ fun BrowserHost(
         !state.reader.visible &&
         state.sheet == null
     BackHandler(enabled = pageOwnsBack) { actions.back() }
-    WedjatSkin(state = state, actions = actions, engine = engine)
+    WedjatSkin(state = state, actions = actions, engine = engine, extensionPrompt = extensionPrompt)
 }

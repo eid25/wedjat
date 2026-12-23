@@ -88,8 +88,17 @@ fun WedjatSkin(
     state: BrowserUiState,
     actions: BrowserActions,
     engine: @Composable (Modifier) -> Unit,
+    extensionPrompt: com.eid.wedjat.engine.ExtensionPermissionRequest? = null,
 ) {
     val palette = WedjatColors.of(isDark())
+    if (extensionPrompt != null) {
+        ExtensionPermissionDialog(
+            request = extensionPrompt,
+            palette = palette,
+            onAllow = { actions.allowExtensionInstall() },
+            onDeny = { actions.denyExtensionInstall() },
+        )
+    }
     when (state.screen) {
         Screen.SETTINGS -> {
             SettingsScreen(state = state, actions = actions, palette = palette)
@@ -809,4 +818,75 @@ private object Metrics {
     val ChipRadius = 22.dp
     val CounterPadding = 13.dp
     val TabsPadding = 10.dp
+}
+
+/**
+ * An extension that wants to install or update. Nothing is granted until the
+ * person in front of the screen says yes; saying no keeps it out.
+ */
+@Composable
+private fun ExtensionPermissionDialog(
+    request: com.eid.wedjat.engine.ExtensionPermissionRequest,
+    palette: WedjatColors,
+    onAllow: () -> Unit,
+    onDeny: () -> Unit,
+) {
+    val en = false
+    val permissions = com.eid.wedjat.engine.ExtensionPermissionLabels.of(request.permissions)
+    val sites = com.eid.wedjat.engine.ExtensionPermissionLabels.origins(request.origins)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDeny,
+        title = {
+            Text(
+                text = com.eid.wedjat.engine.ExtensionPermissionLabels.headline(request),
+                fontFamily = Almarai,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column {
+                if (permissions.isEmpty() && sites.isEmpty()) {
+                    Text(
+                        text = if (en) "It asks for nothing." else "مش طالبة أي صلاحية.",
+                        fontFamily = Almarai,
+                        fontSize = 12.sp,
+                        color = palette.secondary,
+                    )
+                }
+                permissions.forEach {
+                    Text("• $it", fontFamily = Almarai, fontSize = 12.sp, color = palette.ink)
+                }
+                if (sites.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (en) "Sites:" else "المواقع:",
+                        fontFamily = Almarai,
+                        fontSize = 11.sp,
+                        color = palette.secondary,
+                    )
+                    sites.take(6).forEach {
+                        Text("• $it", fontFamily = Almarai, fontSize = 12.sp, color = palette.ink)
+                    }
+                    if (sites.size > 6) {
+                        Text(
+                            if (en) "+${sites.size - 6} more" else "+${sites.size - 6} غيرها",
+                            fontFamily = Almarai,
+                            fontSize = 11.sp,
+                            color = palette.secondary,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onAllow) {
+                Text(if (en) "Allow" else "اسمح", fontFamily = Almarai)
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDeny) {
+                Text(if (en) "Don't install" else "متسمحش", fontFamily = Almarai)
+            }
+        },
+    )
 }

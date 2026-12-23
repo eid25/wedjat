@@ -41,6 +41,8 @@ interface BrowserActions : DownloadsActions, ReaderActions, SearchActions {
     fun installExtensionFromUrl(url: String)
     fun pickExtensionFile()
     fun installExtensionFromFile(uri: String)
+    fun allowExtensionInstall()
+    fun denyExtensionInstall()
     fun requestNotifications()
     fun clearMessage()
 
