@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -135,13 +136,15 @@ fun WedjatSkin(
                     translationY = pageLift.toPx()
                 },
         ) {
-            engine(Modifier.fillMaxSize())
+            // The page sits below the status bar: a site header drawn under the
+            // clock and the battery reads as a broken layout, not as edge-to-edge.
+            engine(Modifier.fillMaxSize().statusBarsPadding())
         }
 
         PageProgressBar(
             progress = state.activeTab?.progress ?: 0,
             palette = palette,
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
         )
 
         if (state.reader.visible) {
@@ -217,7 +220,7 @@ private fun Capsule(
 
     val shape = RoundedCornerShape(Metrics.CapsuleRadius)
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth().navigationBarsPadding()) {
         Row(
             modifier = Modifier
                 .padding(
@@ -238,7 +241,7 @@ private fun Capsule(
                     spotColor = palette.shadow,
                 )
                 .clip(shape)
-                .background(palette.glass)
+                .background(palette.glassStrong)
                 .padding(start = Metrics.PadStart, end = Metrics.PadEnd),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Metrics.Gap),
