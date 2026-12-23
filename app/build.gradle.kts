@@ -81,4 +81,9 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.coroutines.android)
     implementation(libs.mlkit.translate)
+
+    testImplementation(libs.junit)
+    // android.jar ships stubs for org.json, and the reader's extraction JSON needs
+    // the real parser on the unit-test classpath.
+    testImplementation(libs.json)
 }

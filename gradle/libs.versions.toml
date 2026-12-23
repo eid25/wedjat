@@ -8,6 +8,10 @@ coroutines = "1.10.2"
 geckoview = "162.0.20261218144139"
 # On-device translation for the reader; the first use downloads a ~30 MB model.
 mlkitTranslate = "17.0.3"
+# Unit tests run on the JVM: JUnit 4, and a real org.json because android.jar only
+# carries stubs of it on the test classpath.
+junit = "4.13.2"
+json = "20240303"
 
 [libraries]
 geckoview = { module = "org.mozilla.geckoview:geckoview-arm64-v8a", version.ref = "geckoview" }
@@ -18,6 +22,8 @@ compose-material3 = { module = "androidx.compose.material3:material3" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkitTranslate" }
+junit = { module = "junit:junit", version.ref = "junit" }
+json = { module = "org.json:json", version.ref = "json" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

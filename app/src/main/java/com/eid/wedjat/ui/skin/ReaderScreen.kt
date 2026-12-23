@@ -250,7 +250,7 @@ private fun ReaderHeader(article: Article, reader: ReaderUi, tones: ReaderTones)
             fontFamily = Almarai,
             fontWeight = FontWeight.ExtraBold,
             fontSize = (24 * reader.fontScale).sp,
-            textAlign = if (article.isRtl) TextAlign.Start else TextAlign.Start,
+            textAlign = TextAlign.Start,
             style = androidx.compose.ui.text.TextStyle(textDirection = if (article.isRtl) TextDirection.Rtl else TextDirection.Ltr),
         )
         Spacer(Modifier.height(8.dp))
@@ -347,12 +347,22 @@ private fun BlockView(
         )
 
         block.isList -> Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            // A numbered item shows its number, in the reader's own digits; an
+            // unnumbered one shows a bullet. The fixed width keeps the text edges
+            // aligned when the numbers grow past 9.
+            val marker = if (block.ordered && block.number > 0) {
+                val number = if (rtl) block.number.arabicDigits() else block.number.toString()
+                "$number."
+            } else {
+                "•"
+            }
             Text(
-                text = if (block.ordered) "•" else "•",
+                text = marker,
                 color = tones.accent,
                 fontFamily = Almarai,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = (15f * scale).sp,
+                modifier = Modifier.width(26.dp),
             )
             Text(
                 text = block.text,

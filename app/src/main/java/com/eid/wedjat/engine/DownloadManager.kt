@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.provider.MediaStore
 import android.util.Log
 import com.eid.wedjat.core.DownloadText
+import com.eid.wedjat.core.PrefsFiles
 import com.eid.wedjat.core.UiLang
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -40,43 +41,8 @@ import java.io.InputStream
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLDecoder
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
-
-enum class DownloadState { RUNNING, PAUSED, DONE, FAILED, CANCELED }
-
-/**
- * One file the app is fetching, has fetched, or stopped fetching.
- *
- * Everything the downloads screen and the notification need lives here so the
- * screen never has to reach into the transfer itself.
- */
-data class DownloadItem(
-    val id: String,
-    val name: String,
-    val url: String,
-    val mime: String?,
-    val state: DownloadState,
-    val kind: Kind = Kind.FILE,
-    val bytes: Long = 0,
-    val total: Long = -1,
-    val error: String? = null,
-    val savedUri: String? = null,
-    val referer: String? = null,
-    val etag: String? = null,
-    val lastModified: String? = null,
-    val startedAt: Long = System.currentTimeMillis(),
-    val endedAt: Long? = null,
-) {
-    /** 0..100, or -1 while the server has not told us the size. */
-    val percent: Int
-        get() = if (total > 0) ((bytes * 100) / total).toInt().coerceIn(0, 100) else -1
-
-    val host: String get() = url.substringAfter("://").substringBefore('/').ifBlank { url }
-
-    enum class Kind { FILE, PAGE, PDF }
-}
 
 /**
  * The app's own download manager.
@@ -139,10 +105,11 @@ class DownloadManager(
     /* ------------------------------ public API ------------------------------ */
 
     /**
-     * Entry point for GeckoView downloads. Keeps the shape TabManager already
-     * calls: `downloads.handle(response.uri.orEmpty(), response)`.
+     * Entry point for GeckoView downloads. [pageUrl] is the page that asked for the
+     * file: it becomes the referer, which hosts check when the download is resumed
+     * in a later session.
      */
-    fun handle(uri: String, response: WebResponse) {
+    fun handle(uri: String, response: WebResponse, pageUrl: String? = null) {
         val body = response.body ?: return
         val mime = header(response, "content-type")?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
         val disposition = header(response, "content-disposition").orEmpty()
@@ -160,7 +127,7 @@ class DownloadManager(
             url = uri,
             mime = mime,
             kind = if (mime == MIME_PDF) DownloadItem.Kind.PDF else DownloadItem.Kind.FILE,
-            referer = header(response, "referer"),
+            referer = pageUrl ?: header(response, "referer"),
             etag = header(response, "etag"),
             lastModified = header(response, "last-modified"),
         )
@@ -245,7 +212,7 @@ class DownloadManager(
     }
 
     fun setFolder(name: String) {
-        val clean = name.trim().trim('/').ifBlank { DEFAULT_FOLDER }.replace('/', '_')
+        val clean = DownloadNames.folder(name, DEFAULT_FOLDER)
         prefs.edit().putString(KEY_FOLDER, clean).apply()
         _folder.value = clean
         notice("${DownloadText.of(lang).folderSaved} $clean")
@@ -494,19 +461,22 @@ class DownloadManager(
             }
         }
         val code = connection.responseCode
-        if (code !in 200..299) {
-            connection.disconnect()
-            throw IOException("HTTP $code")
-        }
-        val partial = code == HttpURLConnection.HTTP_PARTIAL
-        val start = if (partial) offset else 0L
         val length = connection.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-        val total = when {
-            length < 0 -> -1L
-            partial -> start + length
-            else -> length
+        return when (val answer = ResumePlan.answer(code, offset, length)) {
+            is ResumePlan.Answer.Partial -> Opened(connection.inputStream, answer.offset, answer.total)
+            is ResumePlan.Answer.Whole -> Opened(connection.inputStream, 0L, answer.total)
+            ResumePlan.Answer.Restart -> {
+                // The local copy is not smaller than the file the server has, so it
+                // cannot be continued: ask for the whole file once, from zero.
+                connection.disconnect()
+                if (offset <= 0L) throw IOException("HTTP $code")
+                httpGet(url, referer, 0L, null, null)
+            }
+            is ResumePlan.Answer.Failed -> {
+                connection.disconnect()
+                throw IOException("HTTP ${answer.code}")
+            }
         }
-        return Opened(connection.inputStream, start, total)
     }
 
     private fun downloadTo(url: String, referer: String?, file: File): Boolean {
@@ -598,11 +568,8 @@ class DownloadManager(
     }
 
     /** "Download/<folder>" or "Download/<folder>/<page>", the folder under the public Downloads. */
-    private fun relativePath(folder: String, sub: String?): String {
-        val clean = folder.trim().trim('/').ifBlank { DEFAULT_FOLDER }.replace('/', '_')
-        val base = "${Environment.DIRECTORY_DOWNLOADS}/$clean"
-        return if (sub.isNullOrBlank()) base else "$base/${sub.trim('/')}"
-    }
+    private fun relativePath(folder: String, sub: String?): String =
+        DownloadNames.relativePath(Environment.DIRECTORY_DOWNLOADS, folder, sub, DEFAULT_FOLDER)
 
     /* ------------------------------ state plumbing ------------------------------ */
 
@@ -657,27 +624,8 @@ class DownloadManager(
     private fun persist() {
         runCatching {
             val array = JSONArray()
-            _items.value.take(HISTORY_LIMIT).forEach { item ->
-                if (item.state == DownloadState.CANCELED) return@forEach
-                array.put(
-                    JSONObject().apply {
-                        put("id", item.id)
-                        put("name", item.name)
-                        put("url", item.url)
-                        put("mime", item.mime ?: "")
-                        put("state", if (item.state == DownloadState.RUNNING) DownloadState.PAUSED.name else item.state.name)
-                        put("kind", item.kind.name)
-                        put("bytes", item.bytes)
-                        put("total", item.total)
-                        put("error", item.error ?: "")
-                        put("savedUri", item.savedUri ?: "")
-                        put("referer", item.referer ?: "")
-                        put("etag", item.etag ?: "")
-                        put("lastModified", item.lastModified ?: "")
-                        put("startedAt", item.startedAt)
-                        put("endedAt", item.endedAt ?: 0L)
-                    },
-                )
+            for (record in DownloadHistory.encode(_items.value, DownloadHistory.LIMIT)) {
+                array.put(JSONObject().apply { record.forEach { (key, value) -> put(key, value) } })
             }
             prefs.edit().putString(KEY_HISTORY, array.toString()).apply()
         }
@@ -687,30 +635,14 @@ class DownloadManager(
         val raw = prefs.getString(KEY_HISTORY, null) ?: return
         runCatching {
             val array = JSONArray(raw)
-            val restored = ArrayList<DownloadItem>(array.length())
+            val records = ArrayList<Map<String, String>>(array.length())
             for (index in 0 until array.length()) {
                 val json = array.getJSONObject(index)
-                restored += DownloadItem(
-                    id = json.getString("id"),
-                    name = json.getString("name"),
-                    url = json.getString("url"),
-                    mime = json.optString("mime").ifBlank { null },
-                    state = runCatching { DownloadState.valueOf(json.getString("state")) }
-                        .getOrDefault(DownloadState.PAUSED),
-                    kind = runCatching { DownloadItem.Kind.valueOf(json.getString("kind")) }
-                        .getOrDefault(DownloadItem.Kind.FILE),
-                    bytes = json.optLong("bytes"),
-                    total = json.optLong("total", -1L),
-                    error = json.optString("error").ifBlank { null },
-                    savedUri = json.optString("savedUri").ifBlank { null },
-                    referer = json.optString("referer").ifBlank { null },
-                    etag = json.optString("etag").ifBlank { null },
-                    lastModified = json.optString("lastModified").ifBlank { null },
-                    startedAt = json.optLong("startedAt", System.currentTimeMillis()),
-                    endedAt = json.optLong("endedAt", 0L).takeIf { it > 0 },
-                )
+                val record = LinkedHashMap<String, String>()
+                for (key in json.keys()) record[key] = json.optString(key)
+                records += record
             }
-            _items.value = restored
+            _items.value = DownloadHistory.decode(records)
         }.onFailure { Log.w(TAG, "could not restore the download list", it) }
     }
 
@@ -719,76 +651,22 @@ class DownloadManager(
     private fun header(response: WebResponse, name: String): String? =
         response.headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 
-    private fun filename(uri: String, response: WebResponse): String {
-        val disposition = header(response, "content-disposition")
-        val encoded = disposition
-            ?.substringAfter("filename*=UTF-8''", "")
-            ?.substringBefore(';')
-            ?.trim()
-            ?.takeIf { it.isNotBlank() && it != disposition }
-        if (encoded != null) {
-            val decoded = runCatching { URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
-            if (decoded.isNotBlank()) return safeName(decoded)
-        }
-        val plain = disposition
-            ?.substringAfter("filename=", "")
-            ?.substringBefore(';')
-            ?.trim('"', ' ')
-            ?.takeIf { it.isNotBlank() }
-        if (plain != null) return safeName(plain)
-        return nameFromUrl(uri)
-    }
+    private fun filename(uri: String, response: WebResponse): String =
+        DownloadNames.fromDisposition(header(response, "content-disposition"), uri)
 
-    private fun nameFromUrl(url: String, index: Int = 0): String {
-        val last = url.substringBefore('?').substringBefore('#').substringAfterLast('/')
-        val decoded = runCatching { URLDecoder.decode(last, "UTF-8") }.getOrDefault(last)
-        val fallback = "wedjat-${System.currentTimeMillis()}-$index"
-        return safeName(decoded.ifBlank { fallback })
-    }
+    private fun nameFromUrl(url: String, index: Int = 0): String = DownloadNames.fromUrl(url, index)
 
-    private fun assetName(url: String, index: Int): String {
-        val base = nameFromUrl(url, index)
-        val trimmed = base.takeLast(60)
-        return "${index.toString().padStart(3, '0')}-$trimmed"
-    }
+    private fun assetName(url: String, index: Int): String = DownloadNames.assetName(url, index)
 
-    private fun safeName(name: String): String {
-        val cleaned = name.trim().replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_").trim('.', ' ')
-        return cleaned.take(120).ifBlank { "wedjat-${System.currentTimeMillis()}" }
-    }
+    private fun safeName(name: String): String = DownloadNames.safe(name)
 
-    private fun slugOf(title: String, url: String): String {
-        val fromTitle = title.trim().lowercase(Locale.ROOT)
-        val base = fromTitle.ifBlank { url.substringAfter("://").substringBefore('?') }
-        val cleaned = base.replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-')
-        return cleaned.take(60).ifBlank { "page-${System.currentTimeMillis()}" }
-    }
+    private fun slugOf(title: String, url: String): String = DownloadNames.slug(title, url)
 
-    private fun guessMime(name: String): String = when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
-        "pdf" -> MIME_PDF
-        "html", "htm" -> "text/html"
-        "jpg", "jpeg" -> "image/jpeg"
-        "png" -> "image/png"
-        "webp" -> "image/webp"
-        "gif" -> "image/gif"
-        "svg" -> "image/svg+xml"
-        "avif" -> "image/avif"
-        "mp4", "m4v" -> "video/mp4"
-        "webm" -> "video/webm"
-        "mkv" -> "video/x-matroska"
-        "mp3" -> "audio/mpeg"
-        "m4a" -> "audio/mp4"
-        "zip" -> "application/zip"
-        "css" -> "text/css"
-        "js" -> "text/javascript"
-        "json" -> "application/json"
-        "txt" -> "text/plain"
-        else -> "application/octet-stream"
-    }
+    private fun guessMime(name: String): String = DownloadNames.guessMime(name, MIME_PDF)
 
     companion object {
         private const val TAG = "Wedjat"
-        private const val PREFS = "wedjat_downloads"
+        private const val PREFS = PrefsFiles.DOWNLOADS
         private const val KEY_LANG = "lang"
         private const val KEY_FOLDER = "folder"
         private const val KEY_SEQ = "seq"
@@ -797,7 +675,6 @@ class DownloadManager(
         private const val MIME_PDF = "application/pdf"
         private const val BUFFER = 64 * 1024
         private const val PROGRESS_MS = 180L
-        private const val HISTORY_LIMIT = 60
         private const val OFFLINE_ASSET_LIMIT = 80
         private const val NOTIFICATION_BASE = 1000
         private const val USER_AGENT =

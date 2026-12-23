@@ -10,6 +10,8 @@ data class ReaderBlock(
     val src: String? = null,
     val alt: String = "",
     val ordered: Boolean = false,
+    /** 1, 2, 3… inside one numbered list; 0 for anything that is not a numbered item. */
+    val number: Int = 0,
 ) {
     val isHeading: Boolean get() = type == "h1" || type == "h2" || type == "h3" || type == "h4"
     val isImage: Boolean get() = type == "img"
@@ -57,21 +59,28 @@ object ReaderExtractor {
         if (json == null) return null
         val blocksJson = json.optJSONArray("blocks") ?: JSONArray()
         val blocks = ArrayList<ReaderBlock>(blocksJson.length())
+        // Numbered lists arrive as one "li" block per item, so the count has to be
+        // kept here: anything that is not the next item of the same list ends it.
+        var numbered = 0
         for (i in 0 until blocksJson.length()) {
             val b = blocksJson.optJSONObject(i) ?: continue
             val type = b.optString("type", "p")
             val text = b.optString("text", "").trim()
             if (type == "img") {
                 val src = b.optString("src", "").ifBlank { null } ?: continue
+                numbered = 0
                 blocks.add(ReaderBlock(type = "img", src = src, alt = b.optString("alt", "")))
                 continue
             }
             if (text.isBlank() && type != "hr") continue
+            val ordered = type == "li" && b.optBoolean("ordered", false)
+            numbered = if (ordered) numbered + 1 else 0
             blocks.add(
                 ReaderBlock(
                     type = type,
                     text = text,
-                    ordered = b.optBoolean("ordered", false),
+                    ordered = ordered,
+                    number = if (ordered) numbered else 0,
                 ),
             )
         }

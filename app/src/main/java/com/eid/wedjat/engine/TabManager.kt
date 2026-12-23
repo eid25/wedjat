@@ -556,7 +556,11 @@ class TabManager(
             }
 
             override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {
-                downloads.handle(response.uri.orEmpty(), response)
+                // The page that asked for the file is the referer a host will check
+                // when the download is resumed later; the response itself never
+                // carries one.
+                val pageUrl = _tabs.value.firstOrNull { it.id == tabId }?.url
+                downloads.handle(response.uri.orEmpty(), response, pageUrl)
             }
 
             /** Long-press on a link: offer it in a background tab instead of losing the page. */
