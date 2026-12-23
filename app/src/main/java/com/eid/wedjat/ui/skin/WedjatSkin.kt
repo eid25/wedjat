@@ -1,6 +1,5 @@
-package com.eid.wedjat.ui
+package com.eid.wedjat.ui.skin
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,61 +21,49 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import com.eid.wedjat.AppContainer
-import com.eid.wedjat.Boot
-import com.eid.wedjat.engine.Tab
-import com.eid.wedjat.engine.TabManager
-import org.mozilla.geckoview.GeckoView
+import com.eid.wedjat.ui.BrowserActions
+import com.eid.wedjat.ui.model.BrowserUiState
+import com.eid.wedjat.ui.model.EngineStatus
 
 /**
- * Phase-1 shell only: address bar, blocked counter, tab strip, engine surface.
- * The real visual design is a separate phase.
+ * PHASE-1 PLACEHOLDER SKIN. Deliberately plain: address bar, blocked counter,
+ * tab strip. It will be thrown away when design direction A or B lands.
+ * It reads only [BrowserUiState] and calls only [BrowserActions].
  */
 @Composable
-fun BrowserScreen(container: AppContainer) {
-    val tabs = container.tabs
-    val boot by container.boot.collectAsState()
-    val allTabs by tabs.tabs.collectAsState()
-    val activeId by tabs.activeId.collectAsState()
-    val active = allTabs.firstOrNull { it.id == activeId }
-
+fun WedjatSkin(
+    state: BrowserUiState,
+    actions: BrowserActions,
+    engine: @Composable (Modifier) -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF15171D)),
     ) {
-        StatusLine(boot, active, tabs)
+        StatusLine(state)
+        val active = state.activeTab
         if (active != null) {
-            AddressBar(active) { text -> tabs.navigate(active.id, text) }
-            Controls(active, tabs)
-            Box2(active, tabs, Modifier.weight(1f))
+            AddressBar(active.id, active.url, actions)
+            Controls(state, actions)
+            engine(Modifier.fillMaxWidth().weight(1f))
         } else {
-            Text(
-                text = "…",
-                color = Color(0xFFE8E6DF),
-                modifier = Modifier.padding(16.dp),
-            )
+            Text("…", color = Color(0xFFE8E6DF), modifier = Modifier.padding(16.dp))
         }
-        TabStrip(allTabs, activeId, tabs)
-    }
-
-    BackHandler(enabled = active?.canGoBack == true) {
-        active?.let { tabs.goBack(it.id) }
+        TabStrip(state, actions)
     }
 }
 
 @Composable
-private fun StatusLine(boot: Boot, active: Tab?, tabs: TabManager) {
-    val blocked = active?.blocked ?: 0
-    val label = when (boot) {
-        Boot.Starting -> "starting engine…"
-        is Boot.Failed -> "engine error: ${boot.message}"
-        is Boot.Ready -> "uBlock ${boot.ublockVersion}"
+private fun StatusLine(state: BrowserUiState) {
+    val label = when (state.status) {
+        EngineStatus.STARTING -> "starting engine…"
+        EngineStatus.READY -> state.engineDetail
+        EngineStatus.FAILED -> "engine error: ${state.engineDetail}"
     }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -85,15 +71,16 @@ private fun StatusLine(boot: Boot, active: Tab?, tabs: TabManager) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = Color(0xFF9AA0AC))
-        Text("blocked: $blocked", color = Color(0xFFC99A2E))
+        Text("blocked: ${state.blockedInActiveTab}", color = Color(0xFFC99A2E))
+        Text("total: ${state.blockedTotal}", color = Color(0xFF9AA0AC))
     }
 }
 
 @Composable
-private fun AddressBar(tab: Tab, onGo: (String) -> Unit) {
-    var text by remember(tab.id) { mutableStateOf(tab.url) }
-    var edited by remember(tab.id) { mutableStateOf(false) }
-    val value = if (edited) text else tab.url
+private fun AddressBar(tabId: String, url: String, actions: BrowserActions) {
+    var text by remember(tabId) { mutableStateOf(url) }
+    var edited by remember(tabId) { mutableStateOf(false) }
+    val value = if (edited) text else url
     TextField(
         value = value,
         onValueChange = {
@@ -113,23 +100,23 @@ private fun AddressBar(tab: Tab, onGo: (String) -> Unit) {
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
         keyboardActions = KeyboardActions(onGo = {
             edited = false
-            onGo(value)
+            actions.navigate(value)
         }),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     )
 }
 
 @Composable
-private fun Controls(tab: Tab, tabs: TabManager) {
+private fun Controls(state: BrowserUiState, actions: BrowserActions) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = { tabs.goBack(tab.id) }, enabled = tab.canGoBack) { Text("‹") }
-        TextButton(onClick = { tabs.goForward(tab.id) }, enabled = tab.canGoForward) { Text("›") }
-        TextButton(onClick = { tabs.reload(tab.id) }) { Text("⟳") }
+        TextButton(onClick = { actions.back() }, enabled = state.canGoBack) { Text("‹") }
+        TextButton(onClick = { actions.forward() }, enabled = state.canGoForward) { Text("›") }
+        TextButton(onClick = { actions.reload() }) { Text("⟳") }
         Text(
-            text = tab.title.take(40),
+            text = state.activeTab?.title.orEmpty().take(40),
             color = Color(0xFF9AA0AC),
             modifier = Modifier.weight(1f),
         )
@@ -137,34 +124,19 @@ private fun Controls(tab: Tab, tabs: TabManager) {
 }
 
 @Composable
-private fun Box2(tab: Tab, tabs: TabManager, modifier: Modifier = Modifier) {
-    AndroidView(
-        modifier = modifier.fillMaxWidth(),
-        factory = { context -> GeckoView(context) },
-        update = { view ->
-            val session = tabs.session(tab.id)
-            if (session != null && view.session !== session) {
-                view.releaseSession()
-                view.setSession(session)
-            }
-        },
-    )
-}
-
-@Composable
-private fun TabStrip(all: List<Tab>, activeId: String?, tabs: TabManager) {
+private fun TabStrip(state: BrowserUiState, actions: BrowserActions) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        all.forEach { tab ->
-            TextButton(onClick = { tabs.select(tab.id) }) {
-                val mark = if (tab.id == activeId) "•" else " "
+        state.tabs.forEach { tab ->
+            TextButton(onClick = { actions.selectTab(tab.id) }) {
+                val mark = if (tab.id == state.activeTabId) "•" else " "
                 val title = tab.title.ifBlank { tab.url }.take(12)
                 Text("$mark $title")
             }
         }
-        TextButton(onClick = { tabs.newTab() }) { Text("+") }
+        TextButton(onClick = { actions.newTab() }) { Text("+") }
     }
 }

@@ -29,13 +29,14 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private val _boot = MutableStateFlow<Boot>(Boot.Starting)
+    val boot: StateFlow<Boot> = _boot.asStateFlow()
+
     val engine = EngineProvider(appContext)
     private val installer = ExtensionInstaller(engine)
     val counter = AdBlockCounter(appContext)
     val tabs = TabManager(SessionFactory(engine), counter)
-
-    private val _boot = MutableStateFlow<Boot>(Boot.Starting)
-    val boot: StateFlow<Boot> = _boot.asStateFlow()
+    val presenter = BrowserPresenter(tabs, counter, boot, scope)
 
     private var started = false
 
@@ -47,7 +48,7 @@ class AppContainer(context: Context) {
             try {
                 Log.i(WedjatApp.TAG, "installing built-in extensions")
                 val ublock = installer.installUblock()
-                val version = ublock.metaData.version ?: "unknown"
+                val version = ublock.metaData.version
                 tabs.onExtensionReady(ublock)
                 _boot.value = Boot.Ready(version)
                 Log.i(WedjatApp.TAG, "uBlock Origin ready: $version")

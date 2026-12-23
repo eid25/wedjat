@@ -4,12 +4,15 @@ import android.content.ComponentCallbacks2
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.fillMaxSize
-import com.eid.wedjat.ui.BrowserScreen
+import com.eid.wedjat.engine.EngineSurface
+import com.eid.wedjat.ui.BrowserHost
 
 class MainActivity : ComponentActivity() {
 
@@ -18,9 +21,20 @@ class MainActivity : ComponentActivity() {
         val container = (application as WedjatApp).container
         container.start()
         setContent {
+            val state by container.presenter.state.collectAsState()
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    BrowserScreen(container)
+                    BrowserHost(
+                        state = state,
+                        actions = container.presenter,
+                        engine = { modifier ->
+                            EngineSurface(
+                                tabId = state.activeTabId,
+                                tabs = container.tabs,
+                                modifier = modifier,
+                            )
+                        },
+                    )
                 }
             }
         }
