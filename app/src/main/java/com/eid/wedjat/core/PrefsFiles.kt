@@ -21,6 +21,8 @@ object PrefsFiles {
     const val EXTRAS = "wedjat_extras"
     const val PRIVACY = "wedjat_privacy"
     const val READER = "wedjat_reader"
+    const val BATCH1 = "wedjat_batch1"
+    const val BATCH4 = "wedjat_batch4"
 
     /** Names older versions wrote. Kept so a backup made by one of them still restores. */
     const val BOOKMARKS = "wedjat_bookmarks"
@@ -43,6 +45,8 @@ object PrefsFiles {
         EXTRAS,
         PRIVACY,
         READER,
+        BATCH1,
+        BATCH4,
         BOOKMARKS,
         CAPSULE,
         EXT_SITES,
