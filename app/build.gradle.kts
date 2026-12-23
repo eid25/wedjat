@@ -20,8 +20,8 @@ android {
         applicationId = "com.eid.wedjat"
         minSdk = 31
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.6.0"
+        versionCode = 15
+        versionName = "0.6.2"
         // The emulator that runs the UI checks is x86_64; a release stays arm64 only.
         val ciAbi = providers.gradleProperty("ciAbi").orNull == "true"
         ndk { abiFilters += if (ciAbi) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
