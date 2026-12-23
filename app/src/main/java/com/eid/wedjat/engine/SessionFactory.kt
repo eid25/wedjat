@@ -1,5 +1,7 @@
 package com.eid.wedjat.engine
 
+import com.eid.wedjat.library.SiteContainers
+import com.eid.wedjat.library.UrlTools
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 
@@ -11,7 +13,27 @@ import org.mozilla.geckoview.GeckoSessionSettings
  * GeckoView context id, so cookies and storage stay per tab when the user asks
  * for that.
  */
-class SessionFactory(private val engine: EngineProvider) {
+class SessionFactory(
+    private val engine: EngineProvider,
+    private val containersEnabled: () -> Boolean = { false },
+) {
+
+    /**
+     * The cookie jar a page for [url] belongs in. With containers off, or for a host
+     * that cannot own one, this is the shared jar every ordinary tab uses.
+     */
+    fun containerFor(url: String?): String {
+        if (!containersEnabled()) return SiteContainers.SHARED
+        val host = if (url.isNullOrBlank()) null else UrlTools.host(url)
+        return SiteContainers.containerFor(host, enabled = true)
+    }
+
+    /** True when going from [fromUrl] to [toUrl] means another site's jar. */
+    fun crossesContainer(fromUrl: String?, toUrl: String?): Boolean {
+        if (!containersEnabled()) return false
+        if (fromUrl.isNullOrBlank() || toUrl.isNullOrBlank()) return false
+        return containerFor(fromUrl) != containerFor(toUrl)
+    }
 
     fun create(
         contextId: String? = null,

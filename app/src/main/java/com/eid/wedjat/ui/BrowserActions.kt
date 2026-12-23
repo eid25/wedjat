@@ -1,6 +1,8 @@
 package com.eid.wedjat.ui
 
 import com.eid.wedjat.core.UiLang
+import com.eid.wedjat.library.Gesture
+import com.eid.wedjat.library.GestureAction
 import com.eid.wedjat.ui.model.PrivacyFlag
 
 interface BrowserActions : DownloadsActions, ReaderActions, SearchActions {
@@ -94,6 +96,20 @@ interface BrowserActions : DownloadsActions, ReaderActions, SearchActions {
     fun bookmarksExport()
     fun bookmarksImport()
     fun bookmarkClearMessage()
+
+    /* ------------------------- first feature batch ------------------------- */
+
+    fun runGesture(action: GestureAction)
+    fun setGestureBarEnabled(enabled: Boolean)
+    fun setGesture(gesture: Gesture, action: GestureAction)
+    fun setContainersEnabled(enabled: Boolean)
+    fun setTyposquatEnabled(enabled: Boolean)
+    fun setClipboardSeconds(seconds: Int)
+    fun setVaultTimeout(seconds: Long)
+    fun unlockVault()
+    fun cancelVaultUnlock()
+    fun continueToLookalike()
+    fun cancelLookalike()
 
     fun setPrivacyFlag(flag: PrivacyFlag, value: Boolean)
     fun allowCurrentSite()

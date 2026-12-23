@@ -296,7 +296,17 @@ class TabManager(
 
     fun navigate(tabId: String, input: String) {
         val url = normalize(input)
-        live[tabId]?.loadUri(url)
+        val before = _tabs.value.firstOrNull { it.id == tabId }?.url
+        val session = live[tabId]
+        if (session != null && sessions.crossesContainer(before, url)) {
+            // Containers on: another site is another cookie jar, so the tab gets a
+            // session in that site's own jar instead of carrying the old one along.
+            dropSession(tabId)
+            openSession(tabId, url, relaxed = false)
+            update(tabId) { it.copy(url = url) }
+            return
+        }
+        session?.loadUri(url)
         update(tabId) { it.copy(url = url) }
     }
 
@@ -448,7 +458,7 @@ class TabManager(
             val session = sessions.create(
                 // One context id for every ordinary tab: logins and cookies are the
                 // browser's, not each tab's. Private tabs keep their own jar.
-                contextId = if (privateMode) tabId else SHARED_CONTEXT,
+                contextId = if (privateMode) tabId else sessions.containerFor(url),
                 allowJavascript = !settings.blockScripts.value,
                 trackingProtection = !relaxed,
                 privateMode = privateMode,

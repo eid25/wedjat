@@ -99,6 +99,10 @@ fun WedjatSkin(
             onDeny = { actions.denyExtensionInstall() },
         )
     }
+    if (state.vaultLockPrompt) {
+        VaultLockPrompt(actions = actions, palette = palette)
+        return
+    }
     when (state.screen) {
         Screen.SETTINGS -> {
             SettingsScreen(state = state, actions = actions, palette = palette)
@@ -177,6 +181,29 @@ fun WedjatSkin(
                 actions = actions,
                 palette = palette,
                 modifier = Modifier.align(Alignment.BottomCenter),
+            )
+            if (state.gestureBar.enabled) {
+                GestureBarView(
+                    config = state.gestureBar,
+                    palette = palette,
+                    onGesture = { actions.runGesture(it) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = Metrics.CapsuleHeight + Metrics.CapsuleBottom),
+                )
+            }
+        }
+
+        state.lookalike?.let { warning ->
+            LookalikeBanner(
+                warning = warning,
+                actions = actions,
+                palette = palette,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(16.dp),
             )
         }
 
