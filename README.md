@@ -6,7 +6,7 @@
 A private Android browser built on Firefox's engine (GeckoView). Ad blocking is
 not an optional add-on: it is the point.
 
-**آخر إصدار / latest release:** [v0.3.0](https://github.com/eid25/wedjat/releases/tag/v0.3.0)
+**آخر إصدار / latest release:** [v0.3.1](https://github.com/eid25/wedjat/releases/tag/v0.3.1)
 
 ---
 
