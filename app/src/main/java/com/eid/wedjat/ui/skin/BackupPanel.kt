@@ -38,6 +38,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.eid.wedjat.ui.a11y.a11yTap
 import androidx.compose.foundation.layout.heightIn
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
+import com.eid.wedjat.ui.a11y.a11yField
+
+
 
 /**
  * Full backup and restore, password encrypted.
@@ -344,7 +349,8 @@ private fun PasswordField(
         modifier = Modifier
             .fillMaxWidth()
             .background(palette.fill, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .a11yField(LocalA11yStrings.current.get(A11yKey.BACKUP_PASSWORD)),
     )
 }
 

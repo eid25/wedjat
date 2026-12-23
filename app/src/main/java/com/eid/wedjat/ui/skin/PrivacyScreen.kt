@@ -30,6 +30,8 @@ import com.eid.wedjat.ui.model.PrivacyUi
 import com.eid.wedjat.ui.model.SiteRow
 import com.eid.wedjat.ui.text.PrivacyText
 import androidx.compose.foundation.layout.heightIn
+import com.eid.wedjat.ui.a11y.a11yGroup
+
 
 /**
  * The privacy and blocking screen.
@@ -245,7 +247,7 @@ private fun Toggle(
     muted: Color,
     onChange: (Boolean) -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = Modifier.a11yGroup(title), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, color = ink, fontSize = 16.sp)
             Text(hint, color = muted, fontSize = 13.sp)

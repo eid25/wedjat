@@ -70,6 +70,8 @@ import com.eid.wedjat.ui.a11y.a11yTap
 import com.eid.wedjat.ui.a11y.A11yKey
 import com.eid.wedjat.ui.a11y.LocalA11yStrings
 import com.eid.wedjat.ui.a11y.a11ySwitch
+import com.eid.wedjat.ui.a11y.a11yScrim
+
 
 
 
@@ -506,7 +508,7 @@ private fun ReaderSheet(tones: ReaderTones, onClose: () -> Unit, content: @Compo
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.34f))
-                .a11yTap(onClick = onClose),
+                .a11yScrim(onClose),
         )
         Column(
             modifier = Modifier
@@ -521,7 +523,14 @@ private fun ReaderSheet(tones: ReaderTones, onClose: () -> Unit, content: @Compo
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
                 Box(
-                    modifier = Modifier.size(34.dp).clip(CircleShape).background(tones.fill).a11yTap(onClick = onClose),
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(tones.fill)
+                        .a11yTap(
+                            onClick = onClose,
+                            label = LocalA11yStrings.current.get(A11yKey.READER_CLOSE),
+                        ),
                     contentAlignment = Alignment.Center,
                 ) { CloseGlyph(tones.ink, 12.dp) }
             }

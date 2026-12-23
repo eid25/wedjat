@@ -46,6 +46,8 @@ import com.eid.wedjat.ui.theme.Almarai
 import com.eid.wedjat.ui.a11y.a11yTap
 import com.eid.wedjat.ui.a11y.A11yKey
 import com.eid.wedjat.ui.a11y.LocalA11yStrings
+import com.eid.wedjat.ui.a11y.a11yField
+
 
 
 /**
@@ -287,7 +289,7 @@ private fun Field(
             keyboardOptions = KeyboardOptions(
                 keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text,
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().a11yField(hint),
         )
     }
 }

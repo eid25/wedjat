@@ -145,6 +145,16 @@ fun Modifier.a11ySwitch(
 /** A row that opens a section: named, and read as a heading when it titles one. */
 fun Modifier.a11yHeading(): Modifier = semantics { heading() }
 
+/** A group of things TalkBack reads as one: a row with a switch at its end. */
+fun Modifier.a11yGroup(label: String? = null): Modifier = semantics(mergeDescendants = true) {
+    label?.let { contentDescription = it }
+}
+
+/** A surface that is not a button but still needs a name (a gesture strip). */
+fun Modifier.a11yLabel(label: String): Modifier = semantics(mergeDescendants = true) {
+    contentDescription = label
+}
+
 /** A text field that needs a name of its own (its hint disappears once typed). */
 fun Modifier.a11yField(label: String): Modifier = semantics { contentDescription = label }
 

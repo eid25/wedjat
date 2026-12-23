@@ -55,6 +55,8 @@ import com.eid.wedjat.ui.a11y.a11yTap
 import com.eid.wedjat.ui.a11y.A11yKey
 import com.eid.wedjat.ui.a11y.LocalA11yStrings
 import androidx.compose.foundation.layout.heightIn
+import com.eid.wedjat.ui.a11y.a11yField
+
 
 
 /**
@@ -214,7 +216,7 @@ private fun FolderRow(state: DownloadUiState, actions: DownloadsActions, palette
                         actions.setDownloadFolder(draft)
                         editing = false
                     }),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().a11yField(copy.folderLabel),
                 )
             } else {
                 Text(

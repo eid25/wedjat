@@ -27,6 +27,11 @@ import com.eid.wedjat.library.GestureBar
 import com.eid.wedjat.library.GestureBarConfig
 import com.eid.wedjat.ui.theme.Almarai
 import androidx.compose.foundation.layout.heightIn
+import com.eid.wedjat.ui.a11y.A11yKey
+import com.eid.wedjat.ui.a11y.LocalA11yStrings
+import com.eid.wedjat.ui.a11y.a11yLabel
+
+
 
 /**
  * The gesture bar: a thin strip under the address capsule where the user's own
@@ -46,6 +51,7 @@ internal fun GestureBarView(
     val right = config.bindings[Gesture.SWIPE_LEFT]?.label.orEmpty()
     Row(
         modifier = modifier
+            .a11yLabel(LocalA11yStrings.current.get(A11yKey.GESTURE_BAR, left, tap, right))
             .heightIn(min = 28.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(palette.fill)
