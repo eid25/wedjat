@@ -246,6 +246,9 @@ internal fun SettingsScreen(
                 }
             }
 
+            SectionLabel("النسخة الاحتياطية", palette)
+            BackupPanel(palette)
+
             Spacer(Modifier.height(40.dp))
         }
     }
