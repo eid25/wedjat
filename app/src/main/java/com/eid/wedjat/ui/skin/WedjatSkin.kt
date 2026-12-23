@@ -859,23 +859,45 @@ private fun ExtensionPermissionDialog(
                 if (sites.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = if (en) "Sites:" else "المواقع:",
+                        text = if (en) "Sites it can reach:" else "المواقع اللي توصلها:",
                         fontFamily = Almarai,
                         fontSize = 11.sp,
                         color = palette.secondary,
                     )
-                    sites.take(6).forEach {
-                        Text("• $it", fontFamily = Almarai, fontSize = 12.sp, color = palette.ink)
-                    }
-                    if (sites.size > 6) {
-                        Text(
-                            if (en) "+${sites.size - 6} more" else "+${sites.size - 6} غيرها",
-                            fontFamily = Almarai,
-                            fontSize = 11.sp,
-                            color = palette.secondary,
-                        )
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 160.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        sites.forEach {
+                            Text("• $it", fontFamily = Almarai, fontSize = 12.sp, color = palette.ink)
+                        }
                     }
                 }
+                val collection = request.dataCollection.filter { it.isNotBlank() }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (en) "Data it says it collects:" else "بيانات بتقول إنها بتجمعها:",
+                    fontFamily = Almarai,
+                    fontSize = 11.sp,
+                    color = palette.secondary,
+                )
+                if (collection.isEmpty()) {
+                    Text(
+                        text = if (en) "nothing declared" else "مفيش حاجة معلنة",
+                        fontFamily = Almarai, fontSize = 12.sp, color = palette.ink,
+                    )
+                } else {
+                    collection.forEach {
+                        Text("• $it", fontFamily = Almarai, fontSize = 12.sp, color = palette.ink)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (en) "Private browsing: not granted - it will not run in private tabs."
+                    else "الوضع الخاص: مش مسموح — الإضافة مش هتشتغل في التبويبات الخاصة.",
+                    fontFamily = Almarai, fontSize = 11.sp, color = palette.secondary,
+                )
             }
         },
         confirmButton = {

@@ -86,6 +86,9 @@ class BrowserPresenter(
     var onPickExtensionFile: (() -> Unit)? = null
     var onRequestVoice: (() -> Unit)? = null
     var onPickVaultFile: (() -> Unit)? = null
+
+    /** Asks the activity to open the system file picker for a vault export. */
+    var onExportVaultFile: (() -> Unit)? = null
     var onPickBookmarkFile: (() -> Unit)? = null
 
     private val screen = MutableStateFlow(Screen.BROWSER)
@@ -583,14 +586,22 @@ class BrowserPresenter(
 
     override fun vaultGenerate(): String = vault.generate()
 
-    override fun vaultExport() {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Wedjat passwords")
-            putExtra(Intent.EXTRA_TEXT, vault.exportJson())
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Export never leaves through a share sheet: the file holds passwords in clear
+     * text, so the user picks where it goes and is told what is inside.
+     */
+    override fun vaultExport() { onExportVaultFile?.invoke() }
+
+    fun writeVaultExport(uri: android.net.Uri) {
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use {
+                it.write(vault.exportJson().toByteArray(Charsets.UTF_8))
+            } ?: error("no stream")
+        }.onSuccess {
+            message.value = "اتصدّر. الملف ده فيه كلمات مرور مكشوفة: خزّنه في مكان آمن وامسحه بعد ما تخلص."
+        }.onFailure {
+            message.value = "التصدير فشل: ${it.message ?: "مش قادر أكتب الملف"}"
         }
-        context.startActivity(Intent.createChooser(intent, "تصدير الباسوردات"))
     }
 
     override fun vaultImport() { onPickVaultFile?.invoke() }

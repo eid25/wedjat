@@ -317,7 +317,7 @@ class TabManager(
         val active = _activeId.value
         val victims = live.keys.filter { it != active }
         if (victims.isEmpty()) return
-        victims.forEach { dropSession(it) }
+        victims.forEach { dropSession(it, clearCookies = false) }
         _tabs.update { list -> list.map { if (it.id in victims) it.copy(live = false) else it } }
         save()
         Log.i(TAG, "trim: closed ${victims.size} background sessions (live=${live.size})")
@@ -329,7 +329,7 @@ class TabManager(
             val victim = live.keys
                 .filter { it != keep }
                 .minByOrNull { lastUsed[it] ?: 0L } ?: return
-            dropSession(victim)
+            dropSession(victim, clearCookies = false)
             _tabs.update { list -> list.map { if (it.id == victim) it.copy(live = false) else it } }
             Log.i(TAG, "evicted $victim (live=${live.size})")
         }
@@ -461,12 +461,17 @@ class TabManager(
         }.onFailure { Log.e(TAG, "could not open session for $tabId", it) }.getOrNull()
     }
 
-    private fun dropSession(tabId: String) {
+    /**
+     * Ends a session. [clearCookies] is only true when the user actually closes a
+     * tab: trimming memory, evicting a background tab or a crash must not sign
+     * anyone out.
+     */
+    private fun dropSession(tabId: String, clearCookies: Boolean = true) {
         live.remove(tabId)?.let {
             it.setActive(false)
             it.close()
         }
-        if (settings.clearOnClose.value) {
+        if (clearCookies && settings.clearOnClose.value) {
             // One cookie jar for the browser means "clear on close" can only mean the
             // site you were on: drop that host's cookies, not the whole jar.
             val host = PrivacySettings.normalizeHost(_tabs.value.firstOrNull { it.id == tabId }?.url)
@@ -604,7 +609,7 @@ class TabManager(
             override fun onCrash(session: GeckoSession) {
                 val url = _tabs.value.firstOrNull { it.id == tabId }?.url
                 update(tabId) { it.copy(live = false) }
-                dropSession(tabId)
+                dropSession(tabId, clearCookies = false)
                 onNotice?.invoke("الصفحة وقعت — بعيد تحميلها")
                 if (tabId == _activeId.value) {
                     select(tabId)
