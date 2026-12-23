@@ -1,0 +1,53 @@
+name: build-check
+
+# Verification only. This proves the repository builds from a clean checkout.
+# It never signs with the real key and never produces the published APK:
+# the shipped APK is signed locally, and its sha256 is what the review approves.
+
+on:
+  push:
+    branches: [ 'ci/**' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install the SDK platform and build-tools this project pins
+        run: |
+          sdkmanager --list_installed || true
+          sdkmanager --install "platforms;android-37.2" "build-tools;36.0.0" || {
+            echo "::error::Could not install platforms;android-37.2 / build-tools;36.0.0"
+            echo "Available platforms:"
+            sdkmanager --list | sed -n '/Available Packages/,$p' | grep -E 'platforms;android-|build-tools;' | head -40
+            exit 1
+          }
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.9.4'
+
+      - name: Build (debug, unsigned)
+        run: gradle --no-daemon --stacktrace assembleDebug
+
+      - name: What was built
+        if: always()
+        run: |
+          ls -l app/build/outputs/apk/debug/ || true
