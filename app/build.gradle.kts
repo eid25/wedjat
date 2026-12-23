@@ -20,8 +20,8 @@ android {
         applicationId = "com.eid.wedjat"
         minSdk = 31
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.3.4"
+        versionCode = 7
+        versionName = "0.3.5"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

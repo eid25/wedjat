@@ -386,7 +386,7 @@ class ReaderController(
                         .setTargetLanguage(TranslateLanguage.ARABIC)
                         .build(),
                 ).also { translator = it }
-                Tasks.await(client.downloadModelIfNeeded())
+                withContext(Dispatchers.IO) { Tasks.await(client.downloadModelIfNeeded()) }
                 val translatedBlocks = ArrayList<ReaderBlock>(article.blocks.size)
                 for (block in article.blocks) {
                     if (block.text.isBlank() || block.isImage) {

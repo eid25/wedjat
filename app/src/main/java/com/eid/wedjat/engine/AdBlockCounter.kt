@@ -38,7 +38,7 @@ class AdBlockCounter(context: Context) {
     private val last = mutableMapOf<String, Int>()
     private val hosts = mutableMapOf<String, String?>()
     private val sessions = mutableMapOf<String, GeckoSession>()
-    private val wrapped = CopyOnWriteArraySet<String>()
+    private val wrapped = java.util.concurrent.ConcurrentHashMap<String, GeckoSession>()
     private val pending = mutableMapOf<String, Pending>()
     private var flushScheduled = false
 
@@ -73,7 +73,8 @@ class AdBlockCounter(context: Context) {
                 }
             },
         )
-        if (wrapped.add(tabId)) {
+        if (wrapped[tabId] !== session) {
+            wrapped[tabId] = session
             wrapProgress(tabId, session)
             session.contentBlockingDelegate = object : ContentBlocking.Delegate {
                 override fun onContentBlocked(session: GeckoSession, event: ContentBlocking.BlockEvent) {

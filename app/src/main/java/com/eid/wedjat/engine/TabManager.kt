@@ -3,6 +3,8 @@ package com.eid.wedjat.engine
 import android.content.Context
 import android.util.Log
 import com.eid.wedjat.core.SettingsStore
+import com.eid.wedjat.library.HistoryItem
+import com.eid.wedjat.library.HistoryStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,14 +37,8 @@ data class TabGroup(
     val colorIndex: Int = 0,
 )
 
-data class HistoryEntry(
-    val url: String,
-    val title: String,
-    val visitedAt: Long,
-)
-
 /**
- * Where the tab list, the groups and the history live between two launches.
+ * Where the tab list and the groups live between two launches.
  * [None] keeps everything in memory; the app passes a SharedPreferences-backed
  * implementation (see [PrefsTabPersistence]).
  */
@@ -72,8 +68,18 @@ class TabManager(
     private val downloads: DownloadManager,
     private val notificationsAllowed: () -> Boolean,
     private val privacy: PrivacySettings,
+    private val history: HistoryStore,
     private val persistence: TabPersistence = TabPersistence.None,
 ) {
+
+    /** Set by the container: lets the vault see each new session's form fields. */
+    var onSessionReady: ((String, GeckoSession) -> Unit)? = null
+
+    /** Told when a page crashed or a tab had to be replaced. */
+    var onNotice: ((String) -> Unit)? = null
+
+    /** Called when the last tab is closed, so the app can open a fresh one. */
+    var onNoTabs: (() -> Unit)? = null
 
     private val seq = AtomicLong(1)
     private val live = mutableMapOf<String, GeckoSession>()
@@ -91,8 +97,10 @@ class TabManager(
     private val _groups = MutableStateFlow<List<TabGroup>>(emptyList())
     val groups: StateFlow<List<TabGroup>> = _groups.asStateFlow()
 
-    private val _history = MutableStateFlow<List<HistoryEntry>>(emptyList())
-    val history: StateFlow<List<HistoryEntry>> = _history.asStateFlow()
+    private val _recentHistory = MutableStateFlow<List<HistoryItem>>(emptyList())
+
+    /** The head of the history, newest first, for the tab sheet. */
+    val recentHistory: StateFlow<List<HistoryItem>> = _recentHistory.asStateFlow()
 
     private val _lastClosed = MutableStateFlow<Tab?>(null)
     val lastClosed: StateFlow<Tab?> = _lastClosed.asStateFlow()
@@ -120,11 +128,12 @@ class TabManager(
         relaxed: Boolean = false,
         background: Boolean = false,
         groupId: String? = null,
+        privateMode: Boolean = false,
     ): String {
         val id = "tab-" + seq.getAndIncrement()
         _tabs.update { it + Tab(id = id, url = url.orEmpty(), groupId = groupId) }
         ensureRoom(keep = if (background) _activeId.value else id)
-        val session = openSession(id, url, relaxed)
+        val session = openSession(id, url, relaxed, privateMode)
         if (session == null) {
             _tabs.update { list -> list.map { if (it.id == id) it.copy(live = false) else it } }
         }
@@ -170,6 +179,7 @@ class TabManager(
                 _activeId.value = null
             }
         }
+        if (_tabs.value.isEmpty()) onNoTabs?.invoke()
         save()
     }
 
@@ -248,27 +258,26 @@ class TabManager(
 
     /* ------------------------------ history ------------------------------ */
 
+    /**
+     * Records a visit. The history itself lives in [HistoryStore] (SQLite, thousands
+     * of rows); this keeps the head of it in memory so the tab sheet paints without
+     * a database read of its own.
+     */
     fun recordHistory(url: String, title: String) {
-        if (url.isBlank() || url == "about:blank" || url.startsWith("moz-extension")) return
-        val entry = HistoryEntry(url = url, title = title, visitedAt = System.currentTimeMillis())
-        _history.update { list ->
-            val withoutSame = list.filterNot { it.url == url }
-            (listOf(entry) + withoutSame).take(MAX_HISTORY)
-        }
-        save()
+        if (history.record(url, title) == null) return
+        refreshHistory()
     }
 
-    fun searchHistory(query: String): List<HistoryEntry> {
-        val needle = query.trim().lowercase()
-        if (needle.isEmpty()) return _history.value
-        return _history.value.filter {
-            it.url.lowercase().contains(needle) || it.title.lowercase().contains(needle)
-        }
+    /** Called after anything else changes the stored history, so the sheet's head matches it. */
+    fun reloadHistory() = refreshHistory()
+
+    private fun refreshHistory() {
+        _recentHistory.value = history.recent(RECENT_HISTORY)
     }
 
     fun clearHistory() {
-        _history.value = emptyList()
-        save()
+        history.clear()
+        refreshHistory()
     }
 
     /* ------------------------------- links ------------------------------- */
@@ -363,26 +372,33 @@ class TabManager(
                     live = false,
                 )
             }
-            val historyJson = root.optJSONArray("history") ?: JSONArray()
-            val history = (0 until historyJson.length()).mapNotNull { i ->
-                val h = historyJson.optJSONObject(i) ?: return@mapNotNull null
-                HistoryEntry(
-                    url = h.optString("url"),
-                    title = h.optString("title"),
-                    visitedAt = h.optLong("at", 0L),
-                )
+            // Up to 0.4.0 the session file carried the last 500 visits. They move into
+            // the library once; after that the session file stops carrying history.
+            val legacyHistory = (root.optJSONArray("history") ?: JSONArray()).let { array ->
+                (0 until array.length()).mapNotNull { i ->
+                    val h = array.optJSONObject(i) ?: return@mapNotNull null
+                    HistoryItem(
+                        url = h.optString("url"),
+                        title = h.optString("title"),
+                        visitedAt = h.optLong("at", 0L),
+                    )
+                }
             }
+            if (legacyHistory.isNotEmpty() && history.count() == 0) {
+                val moved = history.import(legacyHistory)
+                Log.i(TAG, "moved $moved of ${legacyHistory.size} session history entries into the library")
+            }
+            refreshHistory()
             if (tabs.isEmpty()) return false
             _groups.value = groups
             _tabs.value = sorted(tabs)
-            _history.value = history
             val maxSeq = tabs.mapNotNull { it.id.removePrefix("tab-").toLongOrNull() }.maxOrNull() ?: 0L
             val maxGroupSeq = groups.mapNotNull { it.id.removePrefix("group-").toLongOrNull() }.maxOrNull() ?: 0L
             seq.set(maxOf(maxSeq, maxGroupSeq, 1L) + 1)
             val wanted = root.optString("active").takeIf { id -> tabs.any { it.id == id } }
                 ?: sorted(tabs).firstOrNull()?.id
             wanted?.let { select(it) }
-            Log.i(TAG, "restored ${tabs.size} tabs, ${groups.size} groups, ${history.size} history entries")
+            Log.i(TAG, "restored ${tabs.size} tabs and ${groups.size} groups")
             true
         }.getOrElse {
             Log.e(TAG, "restore failed", it)
@@ -416,27 +432,26 @@ class TabManager(
                     })
                 }
             })
-            root.put("history", JSONArray().apply {
-                _history.value.forEach { h ->
-                    put(JSONObject().apply {
-                        put("url", h.url)
-                        put("title", h.title)
-                        put("at", h.visitedAt)
-                    })
-                }
-            })
             persistence.write(root.toString())
         }.onFailure { Log.e(TAG, "save failed", it) }
     }
 
     /* ------------------------------ internals ------------------------------ */
 
-    private fun openSession(tabId: String, url: String?, relaxed: Boolean): GeckoSession? {
+    private fun openSession(
+        tabId: String,
+        url: String?,
+        relaxed: Boolean,
+        privateMode: Boolean = false,
+    ): GeckoSession? {
         return runCatching {
             val session = sessions.create(
-                contextId = tabId,
+                // One context id for every ordinary tab: logins and cookies are the
+                // browser's, not each tab's. Private tabs keep their own jar.
+                contextId = if (privateMode) tabId else SHARED_CONTEXT,
                 allowJavascript = !settings.blockScripts.value,
                 trackingProtection = !relaxed,
+                privateMode = privateMode,
             )
             live[tabId] = session
             lastUsed[tabId] = touch.getAndIncrement()
@@ -452,7 +467,17 @@ class TabManager(
             it.close()
         }
         if (settings.clearOnClose.value) {
-            runCatching { storage.clearDataForSessionContext(tabId) }
+            // One cookie jar for the browser means "clear on close" can only mean the
+            // site you were on: drop that host's cookies, not the whole jar.
+            val host = PrivacySettings.normalizeHost(_tabs.value.firstOrNull { it.id == tabId }?.url)
+            if (host != null) {
+                runCatching {
+                    storage.clearDataFromHost(
+                        host,
+                        org.mozilla.geckoview.StorageController.ClearFlags.COOKIES,
+                    )
+                }
+            }
         }
         counter.forget(tabId)
     }
@@ -577,9 +602,14 @@ class TabManager(
             }
 
             override fun onCrash(session: GeckoSession) {
+                val url = _tabs.value.firstOrNull { it.id == tabId }?.url
                 update(tabId) { it.copy(live = false) }
-                live.remove(tabId)
-                counter.forget(tabId)
+                dropSession(tabId)
+                onNotice?.invoke("الصفحة وقعت — بعيد تحميلها")
+                if (tabId == _activeId.value) {
+                    select(tabId)
+                    if (!url.isNullOrBlank()) live[tabId]?.loadUri(url)
+                }
             }
         }
 
@@ -607,6 +637,7 @@ class TabManager(
         }
 
         ublock?.let { counter.attach(tabId, session, it) }
+        onSessionReady?.invoke(tabId, session)
     }
 
     private fun update(tabId: String, block: (Tab) -> Tab) {
@@ -626,17 +657,22 @@ class TabManager(
     companion object {
         private const val TAG = "Wedjat"
 
+        /** Every ordinary tab shares this context id, so cookies and logins are shared. */
+        const val SHARED_CONTEXT = "wedjat-shared"
+
         /** Sessions kept open at once. The tab list itself has no cap. */
         const val MAX_LIVE_SESSIONS = 4
         const val MAX_CLOSED = 25
-        const val MAX_HISTORY = 500
+
+        /** How much of the history the tab sheet keeps in memory. */
+        const val RECENT_HISTORY = 300
         private const val GROUP_COLORS = 6
     }
 }
 
 /**
- * SharedPreferences-backed [TabPersistence]: one JSON blob for the tab list,
- * the groups and the history. Small enough that a synchronous write is fine.
+ * SharedPreferences-backed [TabPersistence]: one JSON blob for the tab list
+ * and the groups. Small enough that a synchronous write is fine.
  */
 class PrefsTabPersistence(context: Context) : TabPersistence {
 

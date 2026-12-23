@@ -1,5 +1,7 @@
 package com.eid.wedjat.ui
 
+import com.eid.wedjat.library.Suggestion
+
 /**
  * Reading actions. Screens call these; the presenter forwards them to the
  * reader controller. Kept out of BrowserActions so a new feature does not have
@@ -40,6 +42,9 @@ interface SearchActions {
     fun searchQuery(text: String)
     fun searchSubmit(text: String)
     fun searchUseSuggestion(text: String)
+
+    /** A line from the address field's drop-down: a saved page, a visit, or a search. */
+    fun searchPick(suggestion: Suggestion)
     fun searchRemoveHistory(query: String)
     fun searchClearHistory()
     fun searchSelectEngine(id: String)

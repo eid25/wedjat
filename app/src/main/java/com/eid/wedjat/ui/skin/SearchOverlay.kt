@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eid.wedjat.library.SuggestionKind
 import com.eid.wedjat.ui.SearchActions
 import com.eid.wedjat.ui.model.BrowserUiState
 import com.eid.wedjat.ui.theme.Almarai
@@ -147,24 +148,49 @@ internal fun SearchOverlay(state: BrowserUiState, actions: SearchActions, palett
             if (search.suggestions.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
-                    items(search.suggestions) { suggestion ->
+                    items(search.suggestions, key = { "${it.kind.name}:${it.text}" }) { suggestion ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { actions.searchUseSuggestion(suggestion) }
+                                .clickable { actions.searchPick(suggestion) }
                                 .padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("↗", color = palette.lapiz, fontFamily = Almarai, fontSize = 12.sp)
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                suggestion,
-                                color = palette.ink,
-                                fontFamily = Almarai,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when (suggestion.kind) {
+                                            SuggestionKind.BOOKMARK -> palette.gold
+                                            SuggestionKind.HISTORY -> palette.turquoise
+                                            SuggestionKind.URL -> palette.ink
+                                            SuggestionKind.SEARCH -> palette.lapiz
+                                        },
+                                    ),
                             )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = suggestion.text,
+                                    color = palette.ink,
+                                    fontFamily = Almarai,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (suggestion.kind == SuggestionKind.BOOKMARK || suggestion.kind == SuggestionKind.HISTORY) {
+                                    Text(
+                                        text = hostOf(suggestion.url),
+                                        color = palette.secondary,
+                                        fontFamily = Almarai,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = TextStyle(textDirection = TextDirection.Ltr),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

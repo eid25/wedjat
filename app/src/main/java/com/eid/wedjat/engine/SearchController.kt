@@ -1,8 +1,15 @@
 package com.eid.wedjat.engine
 
+import com.eid.wedjat.library.AddressSuggestions
+import com.eid.wedjat.library.BookmarkStore
+import com.eid.wedjat.library.HistoryStore
+import com.eid.wedjat.library.Suggestion
+import com.eid.wedjat.library.SuggestionKind
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +22,7 @@ data class PageImage(val src: String, val alt: String)
 data class SearchUi(
     val open: Boolean = false,
     val query: String = "",
-    val suggestions: List<String> = emptyList(),
+    val suggestions: List<Suggestion> = emptyList(),
     val history: List<String> = emptyList(),
     val engines: List<EngineDef> = emptyList(),
     val selectedEngineId: String = "google",
@@ -42,6 +49,8 @@ class SearchController(
     private val library: ReadingLibrary,
     private val engines: EngineStore,
     private val companion: CompanionBridge,
+    private val history: HistoryStore,
+    private val bookmarks: BookmarkStore,
     private val scope: CoroutineScope,
     private val navigate: (String) -> Unit,
 ) {
@@ -78,19 +87,36 @@ class SearchController(
         _state.update { it.copy(open = false, suggestions = emptyList(), loadingSuggestions = false) }
     }
 
+    /**
+     * Typing: bookmarks and history answer at once, without a network round trip,
+     * and the engine's own suggestions join them when the connection answers.
+     */
     fun setQuery(query: String) {
         _state.update { it.copy(query = query) }
         suggestJob?.cancel()
-        val engine = engines.selected()
-        if (query.trim().length < 2 || !engines.suggestionsEnabled.value) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
             _state.update { it.copy(suggestions = emptyList(), loadingSuggestions = false) }
             return
         }
+        val engine = engines.selected()
+        val wantsNetwork = engines.suggestionsEnabled.value && trimmed.length >= 2
         suggestJob = scope.launch {
-            delay(260)
-            _state.update { it.copy(loadingSuggestions = true) }
-            val list = SearchEngines.fetchSuggestions(engine, query.trim())
-            _state.update { it.copy(suggestions = list, loadingSuggestions = false) }
+            val local = withContext(Dispatchers.IO) {
+                AddressSuggestions.local(
+                    input = trimmed,
+                    bookmarks = bookmarks.bookmarks(trimmed).take(LOCAL_BOOKMARKS),
+                    history = history.suggest(trimmed, HISTORY_CANDIDATES),
+                    now = System.currentTimeMillis(),
+                )
+            }
+            _state.update { it.copy(suggestions = local, loadingSuggestions = wantsNetwork) }
+            if (!wantsNetwork) return@launch
+            delay(200)
+            val remote = SearchEngines.fetchSuggestions(engine, trimmed)
+            _state.update {
+                it.copy(suggestions = AddressSuggestions.merge(local, remote), loadingSuggestions = false)
+            }
         }
     }
 
@@ -109,6 +135,18 @@ class SearchController(
     fun useSuggestion(text: String) {
         _state.update { it.copy(query = text) }
         submit(text)
+    }
+
+    /** A line from the drop-down: a saved page or a visit opens, a search searches. */
+    fun pick(suggestion: Suggestion) {
+        if (suggestion.kind == SuggestionKind.SEARCH) {
+            _state.update { it.copy(query = suggestion.text) }
+            submit(suggestion.text)
+            return
+        }
+        val target = suggestion.url.ifBlank { suggestion.text }
+        close()
+        navigate(target)
     }
 
     fun removeHistory(query: String) {
@@ -242,4 +280,10 @@ class SearchController(
     }
 
     private fun activeSession(): GeckoSession? = tabs.activeId.value?.let { tabs.session(it) }
+
+    private companion object {
+        /** Bookmarks considered for one drop-down; the store has already ranked them. */
+        const val LOCAL_BOOKMARKS = 10
+        const val HISTORY_CANDIDATES = 40
+    }
 }

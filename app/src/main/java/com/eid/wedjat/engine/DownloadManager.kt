@@ -508,7 +508,14 @@ class DownloadManager(
         rewrites.values.distinct().forEach { relative ->
             val asset = File(dir, relative)
             if (asset.exists()) {
-                runCatching { insertFile(relativePath(folder.value, slug), asset.name, guessMime(asset.name), asset) }
+                runCatching {
+                    insertFile(
+                        relativePath(folder.value, "$slug/files"),
+                        asset.name,
+                        guessMime(asset.name),
+                        asset,
+                    )
+                }
                     .onFailure { Log.w(TAG, "offline asset ${asset.name} failed", it) }
             }
         }
