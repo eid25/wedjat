@@ -58,6 +58,9 @@ class AppContainer(context: Context) {
 
     /** First feature batch: containers, gestures, vault lock, clipboard. Own prefs file. */
     val batch = com.eid.wedjat.core.BatchOneSettings(appContext)
+
+    /** Third feature batch: one-tap zoom, drawn gestures, voice commands. Own prefs file. */
+    val batch3 = com.eid.wedjat.core.BatchThreeSettings(appContext)
     val language = LanguageStore()
     val engine = EngineProvider(appContext) { settings.forceDark.value }
     val counter = AdBlockCounter(appContext)
@@ -66,6 +69,9 @@ class AppContainer(context: Context) {
 
     /** The native side of the page-tools extension; needs the tab list to route ports. */
     val companion: CompanionBridge = CompanionBridge(engine) { tabs }
+
+    /** One-tap zoom, over the page-tools content script. */
+    val pageZoom = com.eid.wedjat.engine.PageZoom(companion)
 
     /**
      * The browsing library: history and bookmarks in one SQLite file. Both stores
@@ -118,6 +124,8 @@ class AppContainer(context: Context) {
         vault = vault,
         vaultAutofill = vaultAutofill,
         batch = batch,
+        batch3 = batch3,
+        pageZoom = pageZoom,
         clipboard = clipboardGuard,
         vaultLock = vaultLock,
         language = language,

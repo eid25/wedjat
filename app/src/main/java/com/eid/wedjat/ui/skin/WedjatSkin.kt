@@ -10,7 +10,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +55,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -67,7 +74,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eid.wedjat.core.UiLang
+import com.eid.wedjat.library.AddressSwipe
+import com.eid.wedjat.library.HistoryStep
 import com.eid.wedjat.library.SuggestionKind
+import com.eid.wedjat.library.TapZoom
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.BrowserTab
 import com.eid.wedjat.ui.model.BrowserUiState
@@ -138,6 +149,10 @@ fun WedjatSkin(
             BookmarksScreen(state = state, actions = actions, palette = palette, lang = state.lang)
             return
         }
+        Screen.GESTURE_STUDIO -> {
+            GestureStudioScreen(state = state, actions = actions, palette = palette)
+            return
+        }
         Screen.BROWSER -> Unit
     }
     var appeared by remember { mutableStateOf(false) }
@@ -165,6 +180,19 @@ fun WedjatSkin(
             // The page sits below the status bar: a site header drawn under the
             // clock and the battery reads as a broken layout, not as edge-to-edge.
             engine(Modifier.fillMaxSize().statusBarsPadding())
+            // One-tap zoom: while the mode is on the page itself takes the taps.
+            if (state.zoom.mode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .pointerInput(state.activeTabId) {
+                            detectTapGestures { offset ->
+                                actions.tapZoom(offset.x, offset.y, size.width, size.height)
+                            }
+                        },
+                )
+            }
         }
 
         PageProgressBar(
@@ -182,6 +210,22 @@ fun WedjatSkin(
                 palette = palette,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+            if (state.zoom.mode) {
+                Text(
+                    text = TapZoom.label(state.zoom.zoomed, state.lang == UiLang.AR),
+                    color = palette.ink,
+                    fontFamily = Almarai,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 10.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.glassStrong)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
             if (state.gestureBar.enabled) {
                 GestureBarView(
                     config = state.gestureBar,
@@ -215,6 +259,9 @@ fun WedjatSkin(
         }
         if (state.search.imagesOpen) {
             ImageSearchSheet(state = state, actions = actions, palette = palette)
+        }
+        if (state.quickMenu) {
+            QuickMenuSheet(state = state, actions = actions, palette = palette)
         }
     }
 }
@@ -331,6 +378,13 @@ private fun Capsule(
                     palette = palette,
                     modifier = Modifier.weight(1f),
                     onClick = { mode = Mode.EDITING },
+                    onStep = { step ->
+                        when (step) {
+                            HistoryStep.BACK -> actions.back()
+                            HistoryStep.FORWARD -> actions.forward()
+                            HistoryStep.NONE -> Unit
+                        }
+                    },
                 )
                 CounterChip(
                     blocked = state.blockedInActiveTab,
@@ -341,6 +395,11 @@ private fun Capsule(
                     count = state.tabs.size,
                     palette = palette,
                     onClick = { actions.openTabs() },
+                )
+                HomeButton(
+                    palette = palette,
+                    onClick = { actions.goHome() },
+                    onLongClick = { actions.openQuickMenu() },
                 )
             }
 
@@ -418,10 +477,32 @@ private fun DomainBlock(
     palette: WedjatColors,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onStep: (HistoryStep) -> Unit,
 ) {
     val url = state.activeTab?.url.orEmpty()
+    val threshold = with(LocalDensity.current) { AddressSwipe.THRESHOLD_DP.dp.toPx() }
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
     Column(
         modifier = modifier
+            // A sideways swipe on the address area steps through the page history.
+            .pointerInput(state.canGoBack, state.canGoForward) {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                    onDragEnd = {
+                        val step = AddressSwipe.classify(dragX, dragY, threshold)
+                        if (AddressSwipe.canStep(step, state.canGoBack, state.canGoForward)) onStep(step)
+                    },
+                    onHorizontalDrag = { change, amount ->
+                        dragX += amount
+                        dragY += change.positionChange().y
+                        change.consume()
+                    },
+                )
+            }
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp),
         verticalArrangement = Arrangement.Center,
@@ -564,6 +645,60 @@ private fun CircleButton(
         contentAlignment = Alignment.Center,
     ) {
         content(tint)
+    }
+}
+
+/**
+ * The home button. A tap goes to the start page; a long press opens the quick menu.
+ */
+@Composable
+private fun HomeButton(
+    palette: WedjatColors,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = if (pressed) tween(90) else spring(dampingRatio = 0.9f, stiffness = 300f),
+        label = "homeScale",
+    )
+    Box(
+        modifier = Modifier
+            .size(Metrics.Button)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(palette.fill)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        HomeGlyph(palette.ink)
+    }
+}
+
+@Composable
+private fun HomeGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 19.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
+        // Roof, then the walls and the door.
+        drawLine(tint, Offset(w * 0.5f, h * 0.12f), Offset(w * 0.1f, h * 0.48f), stroke.width, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.5f, h * 0.12f), Offset(w * 0.9f, h * 0.48f), stroke.width, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.18f, h * 0.44f), Offset(w * 0.18f, h * 0.88f), stroke.width, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.82f, h * 0.44f), Offset(w * 0.82f, h * 0.88f), stroke.width, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.18f, h * 0.88f), Offset(w * 0.82f, h * 0.88f), stroke.width, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.44f, h * 0.88f), Offset(w * 0.44f, h * 0.64f), stroke.width, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.56f, h * 0.88f), Offset(w * 0.56f, h * 0.64f), stroke.width, StrokeCap.Round)
     }
 }
 

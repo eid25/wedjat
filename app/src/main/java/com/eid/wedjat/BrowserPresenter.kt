@@ -80,6 +80,8 @@ class BrowserPresenter(
     private val history: HistoryStore,
     private val bookmarks: BookmarkStore,
     private val batch: com.eid.wedjat.core.BatchOneSettings,
+    private val batch3: com.eid.wedjat.core.BatchThreeSettings,
+    private val pageZoom: com.eid.wedjat.engine.PageZoom,
     private val clipboard: com.eid.wedjat.engine.ClipboardGuard,
     private val vaultLock: com.eid.wedjat.engine.VaultLock,
     private val scope: CoroutineScope,
@@ -93,6 +95,9 @@ class BrowserPresenter(
     /** Asks the activity to open the system file picker for a vault export. */
     var onExportVaultFile: (() -> Unit)? = null
     var onPickBookmarkFile: (() -> Unit)? = null
+
+    /** The activity's own voice launcher, for commands rather than a search. */
+    var onRequestVoiceCommand: (() -> Unit)? = null
 
     private val screen = MutableStateFlow(Screen.BROWSER)
     private val sheet = MutableStateFlow<com.eid.wedjat.ui.model.SheetUi?>(null)
@@ -111,6 +116,13 @@ class BrowserPresenter(
     private val message = MutableStateFlow<String?>(null)
     private val vaultPrompt = MutableStateFlow(false)
     private val lookalike = MutableStateFlow<com.eid.wedjat.ui.model.LookalikeUi?>(null)
+
+    /* ------------------------- third feature batch ------------------------- */
+
+    private val zoomLive = MutableStateFlow(com.eid.wedjat.ui.model.ZoomUi())
+    private val quickOpen = MutableStateFlow(false)
+    private val studio = MutableStateFlow(com.eid.wedjat.ui.model.GestureStudioUi())
+    private val voiceReady = MutableStateFlow(false)
     val notificationsAllowed = MutableStateFlow(Notifications.allowed(context))
 
     private data class Chrome(
@@ -441,10 +453,55 @@ class BrowserPresenter(
         )
     }
 
+    private data class Both(
+        val features: Features,
+        val vault: com.eid.wedjat.ui.model.VaultUi,
+        val batch: BatchOneUi,
+        val batchThree: BatchThreeUi,
+    )
+
+    private data class ZoomQuickStudio(
+        val zoom: com.eid.wedjat.ui.model.ZoomUi,
+        val quick: Boolean,
+        val studio: com.eid.wedjat.ui.model.GestureStudioUi,
+        val ready: Boolean,
+    )
+
+    private data class BatchThreeUi(
+        val zoomMode: Boolean,
+        val gestures: List<com.eid.wedjat.library.CustomGesture>,
+        val voiceEnabled: Boolean,
+        val zoomed: Boolean,
+        val scale: Double,
+        val quickMenu: Boolean,
+        val studio: com.eid.wedjat.ui.model.GestureStudioUi,
+        val voiceReady: Boolean,
+    )
+
+    private val batchThreeUi = combine(
+        batch3.zoom,
+        batch3.gestures,
+        batch3.voice,
+        combine(zoomLive, quickOpen, studio, voiceReady) { zoom, quick, studioUi, ready ->
+            ZoomQuickStudio(zoom, quick, studioUi, ready)
+        },
+    ) { zoomMode, gestures, voice, rest ->
+        BatchThreeUi(
+            zoomMode = zoomMode,
+            gestures = gestures,
+            voiceEnabled = voice,
+            zoomed = rest.zoom.zoomed,
+            scale = rest.zoom.scale,
+            quickMenu = rest.quick,
+            studio = rest.studio,
+            voiceReady = rest.ready,
+        )
+    }
+
     val state: StateFlow<BrowserUiState> = combine(
         assembled,
         privacyUi,
-        combine(features, vaultUi, batchUi) { f, v, b -> Triple(f, v, b) },
+        combine(features, vaultUi, batchUi, batchThreeUi) { f, v, b, b3 -> Both(f, v, b, b3) },
         language.lang,
         libraryUi,
     ) { a, priv, both, lang, lib ->
@@ -476,19 +533,28 @@ class BrowserPresenter(
             closedCount = a.meta.closedCount,
             downloads = a.downloads,
             privacy = priv,
-            reader = both.first.reader,
-            search = both.first.search,
-            readingList = both.first.pages,
-            quotes = both.first.quotes,
-            vault = both.second,
-            gestureBar = both.third.gestures,
-            containersEnabled = both.third.containers,
-            typosquatEnabled = both.third.typosquat,
-            clipboardSeconds = both.third.clipboardSeconds,
-            vaultTimeoutSeconds = both.third.vaultTimeout,
-            vaultLockAvailable = both.third.lockAvailable,
-            vaultLockPrompt = both.third.prompt,
-            lookalike = both.third.lookalike,
+            reader = both.features.reader,
+            search = both.features.search,
+            readingList = both.features.pages,
+            quotes = both.features.quotes,
+            vault = both.vault,
+            gestureBar = both.batch.gestures,
+            containersEnabled = both.batch.containers,
+            typosquatEnabled = both.batch.typosquat,
+            clipboardSeconds = both.batch.clipboardSeconds,
+            vaultTimeoutSeconds = both.batch.vaultTimeout,
+            vaultLockAvailable = both.batch.lockAvailable,
+            vaultLockPrompt = both.batch.prompt,
+            lookalike = both.batch.lookalike,
+            zoom = com.eid.wedjat.ui.model.ZoomUi(
+                mode = both.batchThree.zoomMode,
+                zoomed = both.batchThree.zoomed,
+                scale = both.batchThree.scale,
+            ),
+            quickMenu = both.batchThree.quickMenu,
+            gestureStudio = both.batchThree.studio.copy(saved = both.batchThree.gestures),
+            voiceCommandsEnabled = both.batchThree.voiceEnabled,
+            voiceAvailable = both.batchThree.voiceReady,
             lang = lang,
             sheet = sheet.value,
             busy = a.extras.busy,
@@ -571,6 +637,10 @@ class BrowserPresenter(
             lookalike.value = null
             return true
         }
+        if (quickOpen.value) {
+            quickOpen.value = false
+            return true
+        }
         val now = state.value
         if (sheet.value != null) {
             sheet.value = null
@@ -599,6 +669,7 @@ class BrowserPresenter(
             Screen.VAULT -> closeVault()
             Screen.HISTORY -> closeHistoryScreen()
             Screen.BOOKMARKS -> closeBookmarks()
+            Screen.GESTURE_STUDIO -> closeGestureStudio()
             Screen.BROWSER -> Unit
         }
         if (now.screen != Screen.BROWSER) return true
@@ -932,6 +1003,160 @@ class BrowserPresenter(
     override fun downloadPageVideo() = withActiveSession { session -> downloads.downloadPageVideo(session, activeUrl()) }
 
     private fun activeUrl(): String = activeTab()?.url.orEmpty()
+
+    /* ------------------------- third feature batch ------------------------- */
+
+    override fun openQuickMenu() {
+        quickOpen.value = true
+    }
+
+    override fun closeQuickMenu() {
+        quickOpen.value = false
+    }
+
+    override fun quickCommand(id: String) {
+        quickOpen.value = false
+        when (com.eid.wedjat.library.QuickCommand.of(id)) {
+            com.eid.wedjat.library.QuickCommand.NEW_TAB -> newTab()
+            com.eid.wedjat.library.QuickCommand.TABS -> openTabs()
+            com.eid.wedjat.library.QuickCommand.CLOSE_TAB -> activeId?.let { closeTab(it) }
+            com.eid.wedjat.library.QuickCommand.RELOAD -> reload()
+            com.eid.wedjat.library.QuickCommand.HISTORY -> openHistoryScreen()
+            com.eid.wedjat.library.QuickCommand.BOOKMARKS -> openBookmarks()
+            com.eid.wedjat.library.QuickCommand.DOWNLOADS -> openDownloads()
+            com.eid.wedjat.library.QuickCommand.FIND -> openFind()
+            com.eid.wedjat.library.QuickCommand.READER -> openReader()
+            com.eid.wedjat.library.QuickCommand.ZOOM -> setZoomMode(!batch3.zoom.value)
+            com.eid.wedjat.library.QuickCommand.VOICE -> startVoiceCommand()
+            com.eid.wedjat.library.QuickCommand.GESTURES -> openGestureStudio()
+            com.eid.wedjat.library.QuickCommand.SETTINGS -> openSettings()
+            null -> Unit
+        }
+    }
+
+    override fun goHome() = navigate(AppContainer.HOME_URL)
+
+    override fun setZoomMode(enabled: Boolean) {
+        batch3.setZoom(enabled)
+        val id = activeId
+        if (!enabled && zoomLive.value.zoomed && id != null) {
+            scope.launch {
+                runCatching { pageZoom.clear(id) }
+                zoomLive.value = com.eid.wedjat.ui.model.ZoomUi()
+            }
+        }
+    }
+
+    override fun tapZoom(x: Float, y: Float, width: Int, height: Int) {
+        val id = activeId ?: return
+        scope.launch {
+            val plan = runCatching { pageZoom.toggle(id, x.toDouble(), y.toDouble()) }.getOrNull()
+            if (plan == null) {
+                message.value = "الصفحة مش بترد — جرّب بعد ما تخلص التحميل"
+                return@launch
+            }
+            zoomLive.value = com.eid.wedjat.ui.model.ZoomUi(
+                mode = true,
+                zoomed = plan.active,
+                scale = plan.scale,
+            )
+        }
+    }
+
+    override fun openGestureStudio() {
+        screen.value = Screen.GESTURE_STUDIO
+        studio.value = studio.value.copy(message = null)
+    }
+
+    override fun closeGestureStudio() {
+        screen.value = Screen.BROWSER
+        studio.value = studio.value.copy(message = null)
+    }
+
+    override fun drawGesture(points: List<com.eid.wedjat.library.StrokePoint>) {
+        val pattern = com.eid.wedjat.library.DrawnGestures.pattern(points)
+        studio.value = studio.value.copy(
+            drawnCode = pattern?.code.orEmpty(),
+            drawnArrows = pattern?.arrows.orEmpty(),
+            strokes = pattern?.strokes?.size ?: 0,
+            message = when {
+                pattern == null -> "الحركة قصيرة أو معقّدة — ارسم حركة واضحة"
+                !pattern.isCustom -> "دي حركة من الخمسة الجاهزة — ارسم اتجاهين على الأقل"
+                else -> null
+            },
+        )
+    }
+
+    override fun saveDrawnGesture(action: com.eid.wedjat.library.GestureAction) {
+        val pattern = com.eid.wedjat.library.DrawnPattern.of(studio.value.drawnCode)
+        if (pattern == null || !pattern.isCustom) {
+            studio.value = studio.value.copy(message = "ارسم حركة الأول")
+            return
+        }
+        batch3.setGestures(com.eid.wedjat.library.DrawnGestures.bind(batch3.gestures.value, pattern, action))
+        studio.value = studio.value.copy(
+            drawnCode = "",
+            drawnArrows = "",
+            strokes = 0,
+            message = "اتحفظت: ${pattern.arrows} = ${action.label}",
+        )
+    }
+
+    override fun deleteDrawnGesture(code: String) {
+        batch3.setGestures(com.eid.wedjat.library.DrawnGestures.remove(batch3.gestures.value, code))
+        studio.value = studio.value.copy(message = "اتشالت")
+    }
+
+    override fun runDrawnGesture(code: String) {
+        val found = batch3.gestures.value.firstOrNull { it.code == code }
+        if (found == null) {
+            message.value = "الحركة دي مش محفوظة"
+            return
+        }
+        runGesture(found.action)
+    }
+
+    override fun startVoiceCommand() {
+        if (!batch3.voice.value) {
+            message.value = "الأوامر الصوتية مقفولة من الإعدادات"
+            return
+        }
+        val launcher = onRequestVoiceCommand
+        if (launcher == null) message.value = "مفيش مساعد صوتي على الجهاز" else launcher.invoke()
+    }
+
+    /** The activity's recogniser came back with words; decide what they meant. */
+    fun onVoiceCommandResult(text: String?) {
+        val command = com.eid.wedjat.library.VoiceCommands.parse(text)
+        when (command) {
+            com.eid.wedjat.library.VoiceCommand.Back -> back()
+            com.eid.wedjat.library.VoiceCommand.Forward -> forward()
+            com.eid.wedjat.library.VoiceCommand.Reload -> reload()
+            com.eid.wedjat.library.VoiceCommand.CloseTab -> activeId?.let { closeTab(it) }
+            com.eid.wedjat.library.VoiceCommand.NewTab -> newTab()
+            com.eid.wedjat.library.VoiceCommand.Tabs -> openTabs()
+            com.eid.wedjat.library.VoiceCommand.ScrollTop -> scrollPage(top = true)
+            com.eid.wedjat.library.VoiceCommand.ScrollBottom -> scrollPage(top = false)
+            com.eid.wedjat.library.VoiceCommand.Find -> openFind()
+            com.eid.wedjat.library.VoiceCommand.Reader -> openReader()
+            is com.eid.wedjat.library.VoiceCommand.Search -> navigate(command.query)
+            is com.eid.wedjat.library.VoiceCommand.Open -> navigate(command.target)
+            com.eid.wedjat.library.VoiceCommand.Unknown -> {
+                message.value = "مفهمتش الأمر — جرّب: ارجع، اقفل الصفحة، روح قدام"
+                return
+            }
+        }
+        com.eid.wedjat.library.VoiceCommands
+            .label(command, language.lang.value == UiLang.AR)
+            ?.let { message.value = it }
+    }
+
+    override fun setVoiceCommandsEnabled(enabled: Boolean) = batch3.setVoice(enabled)
+
+    /** The activity tells us once whether the phone has a recogniser at all. */
+    fun noteVoiceCommandAvailable() {
+        voiceReady.value = onRequestVoiceCommand != null
+    }
 
     private inline fun withActiveSession(block: (GeckoSession) -> Unit) {
         val id = activeId ?: return

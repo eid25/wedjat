@@ -5,7 +5,7 @@ import com.eid.wedjat.library.Gesture
 import com.eid.wedjat.library.GestureAction
 import com.eid.wedjat.ui.model.PrivacyFlag
 
-interface BrowserActions : DownloadsActions, ReaderActions, SearchActions {
+interface BrowserActions : DownloadsActions, ReaderActions, SearchActions, BatchThreeActions {
     fun navigate(input: String)
     fun back()
     fun forward()

@@ -58,6 +58,14 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+    /** The same recogniser, for a navigation command instead of a search. */
+    private val voiceCommand =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            (application as WedjatApp).container.presenter.onVoiceCommandResult(
+                result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull(),
+            )
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -84,6 +92,21 @@ class MainActivity : ComponentActivity() {
                 container.presenter.onVoiceUnavailable()
             }
         }
+        container.presenter.onRequestVoiceCommand = {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE,
+                    if (container.language.lang.value == UiLang.AR) "ar-EG" else "en-US",
+                )
+            }
+            try {
+                voiceCommand.launch(intent)
+            } catch (missing: ActivityNotFoundException) {
+                container.presenter.onVoiceUnavailable()
+            }
+        }
+        container.presenter.noteVoiceCommandAvailable()
         container.start()
         setContent {
             val state by container.presenter.state.collectAsState()

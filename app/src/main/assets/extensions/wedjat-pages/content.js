@@ -205,6 +205,8 @@
      reader's commands come from reader.js, which registers itself on window. */
   function dispatch(message) {
     if (message.cmd === "collect") return snapshot();
+    if (message.cmd === "metrics") return pageMetrics();
+    if (message.cmd === "zoom") return zoomPage(message);
     if (message.cmd === "settings") {
       applyPageStyle(message.settings || {});
       return { applied: true };
@@ -214,6 +216,40 @@
       return reader[message.cmd](message);
     }
     return null;
+  }
+
+  /* One-tap zoom: what the page looks like right now, in CSS pixels. The app does
+     the arithmetic (library/TapZoom); this only reports. */
+  function pageMetrics() {
+    var root = document.documentElement;
+    var body = document.body;
+    return {
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      scrollX: window.scrollX,
+      scrollY: window.scrollY,
+      pageWidth: Math.max(root ? root.scrollWidth : 0, body ? body.scrollWidth : 0),
+      pageHeight: Math.max(root ? root.scrollHeight : 0, body ? body.scrollHeight : 0),
+      zoom: Number(root && root.style.zoom) || 1
+    };
+  }
+
+  /* CSS `zoom` is the whole trick: it enlarges the page without rewriting the
+     site's layout, and clearing it puts everything back exactly. */
+  function zoomPage(message) {
+    var root = document.documentElement;
+    if (!root) return { scale: 1, scrollX: 0, scrollY: 0 };
+    var scale = Number(message.scale) || 1;
+    if (scale <= 1.001) {
+      root.style.zoom = "";
+      scale = 1;
+    } else {
+      root.style.zoom = String(scale);
+    }
+    var x = Number(message.scrollX) || 0;
+    var y = Number(message.scrollY) || 0;
+    window.scrollTo(x, y);
+    return { scale: scale, scrollX: window.scrollX, scrollY: window.scrollY };
   }
 
   /* Page styling goes through CSSOM: a page's CSP blocks a <style> element and

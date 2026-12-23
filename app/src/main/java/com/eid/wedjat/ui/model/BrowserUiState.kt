@@ -45,7 +45,7 @@ data class ExtensionUi(
 
 enum class EngineStatus { STARTING, READY, FAILED }
 
-enum class Screen { BROWSER, SETTINGS, DOWNLOADS, PRIVACY, VAULT, HISTORY, BOOKMARKS }
+enum class Screen { BROWSER, SETTINGS, DOWNLOADS, PRIVACY, VAULT, HISTORY, BOOKMARKS, GESTURE_STUDIO }
 
 /** The bottom sheet that is open, and which of its two lists it starts on. */
 data class SheetUi(val history: Boolean = false)
@@ -90,6 +90,12 @@ data class BrowserUiState(
     val vaultLockAvailable: Boolean = false,
     val vaultLockPrompt: Boolean = false,
     val lookalike: LookalikeUi? = null,
+    // Third feature batch.
+    val zoom: ZoomUi = ZoomUi(),
+    val quickMenu: Boolean = false,
+    val gestureStudio: GestureStudioUi = GestureStudioUi(),
+    val voiceCommandsEnabled: Boolean = true,
+    val voiceAvailable: Boolean = false,
 ) {
     val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeTabId }
     val canGoBack: Boolean get() = activeTab?.canGoBack == true

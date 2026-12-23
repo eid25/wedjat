@@ -180,7 +180,7 @@ private fun <T> ChoiceRow(
 }
 
 @Composable
-private fun BatchLabel(text: String, palette: WedjatColors) {
+internal fun BatchLabel(text: String, palette: WedjatColors) {
     Text(
         text = text,
         color = palette.secondary,
@@ -192,7 +192,7 @@ private fun BatchLabel(text: String, palette: WedjatColors) {
 }
 
 @Composable
-private fun BatchToggleRow(
+internal fun BatchToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,

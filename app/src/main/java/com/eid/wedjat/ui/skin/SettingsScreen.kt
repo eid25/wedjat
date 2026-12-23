@@ -248,6 +248,8 @@ internal fun SettingsScreen(
 
             BatchOneSettingsSection(state = state, actions = actions, palette = palette)
 
+            BatchThreeSettingsSection(state = state, actions = actions, palette = palette)
+
             SectionLabel("النسخة الاحتياطية", palette)
             BackupPanel(palette)
 
