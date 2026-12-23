@@ -60,6 +60,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions {
+        // Robolectric reads the merged manifest and the res/ folder (fonts, themes).
+        unitTests {
+            isIncludeAndroidResources = true
+            all { it.maxHeapSize = "900m" }
+        }
+    }
+
     packaging {
         jniLibs { useLegacyPackaging = true }
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
@@ -81,4 +89,14 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.coroutines.android)
     implementation(libs.mlkit.translate)
+
+    // Screenshot tests run on the JVM: Robolectric renders the real skin, Roborazzi
+    // writes the PNG. Nothing here ships in the APK.
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }
