@@ -772,6 +772,8 @@ class BrowserPresenter(
     override fun readerSpeak() = reader.speak()
     override fun readerStopSpeaking() = reader.stopSpeaking()
     override fun readerTranslate() = reader.translateToArabic()
+
+    override fun readerCancelTranslation() = reader.cancelTranslation()
     override fun readerClearTranslation() = reader.clearTranslation()
     override fun readerSavePage() = reader.saveCurrentPage()
     override fun readerSaveSelection() = reader.saveSelectionAsQuote()

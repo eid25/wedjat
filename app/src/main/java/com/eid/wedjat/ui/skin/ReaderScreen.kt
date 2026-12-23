@@ -203,12 +203,28 @@ private fun ReaderTopBar(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        GlyphChip(if (reader.translated != null) "الأصل" else "ترجمة", tones) {
-            if (reader.translated != null) actions.readerClearTranslation() else actions.readerTranslate()
+        GlyphChip(
+            if (reader.translating) "إلغاء" else if (reader.translated != null) "الأصل" else "ترجمة",
+            tones,
+        ) {
+            when {
+                reader.translating -> actions.readerCancelTranslation()
+                reader.translated != null -> actions.readerClearTranslation()
+                else -> actions.readerTranslate()
+            }
         }
         GlyphChip("قائمة القراءة", tones) { onPanel(ReaderPanel.LIST) }
         GlyphChip("اقتباسات", tones) { onPanel(ReaderPanel.QUOTES) }
         GlyphChip(if (reader.savedInList) "محفوظة" else "احفظ", tones) { actions.readerSavePage() }
+    }
+    reader.translationNote?.let { note ->
+        Text(
+            text = note,
+            color = tones.secondary,
+            fontFamily = Almarai,
+            fontSize = 11.sp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+        )
     }
 }
 

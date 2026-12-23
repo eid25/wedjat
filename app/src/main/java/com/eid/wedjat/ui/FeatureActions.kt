@@ -18,6 +18,7 @@ interface ReaderActions {
     fun readerSpeak()
     fun readerStopSpeaking()
     fun readerTranslate()
+    fun readerCancelTranslation()
     fun readerClearTranslation()
     fun readerSavePage()
     fun readerOpenPage(url: String)

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.eid.wedjat.ui.model.BrowserUiState
+import com.eid.wedjat.ui.model.Screen
 import com.eid.wedjat.ui.skin.WedjatSkin
 
 /**
@@ -16,6 +17,12 @@ fun BrowserHost(
     actions: BrowserActions,
     engine: @Composable (Modifier) -> Unit,
 ) {
-    BackHandler(enabled = state.canGoBack) { actions.back() }
+    // Back belongs to whatever is on top. While a screen, the reader or a sheet is
+    // open, the page's own history must not swallow the press.
+    val pageOwnsBack = state.canGoBack &&
+        state.screen == Screen.BROWSER &&
+        !state.reader.visible &&
+        state.sheet == null
+    BackHandler(enabled = pageOwnsBack) { actions.back() }
     WedjatSkin(state = state, actions = actions, engine = engine)
 }

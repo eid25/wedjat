@@ -78,6 +78,7 @@ class ReaderController(
     private var chunks: List<Pair<Int, String>> = emptyList()
     private var chunkIndex = 0
     private var translator: Translator? = null
+    private var translationJob: kotlinx.coroutines.Job? = null
 
     /* ------------------------------- reader ------------------------------- */
 
@@ -367,8 +368,8 @@ class ReaderController(
     fun translateToArabic() {
         val article = _state.value.article ?: return
         if (_state.value.translating) return
-        _state.update { it.copy(translating = true, translationNote = "بجهّز الترجمة…") }
-        scope.launch {
+        _state.update { it.copy(translating = true, translationNote = "بجهّز الترجمة… أول مرة بتنزّل موديل اللغة (~30 ميجا)") }
+        translationJob = scope.launch {
             val source = when {
                 article.lang.isNotBlank() -> article.lang.substringBefore('-').lowercase(Locale.ROOT)
                 ReaderExtractor.arabicRatio(article.text()) > 0.3f -> "ar"
@@ -417,6 +418,13 @@ class ReaderController(
                 }
             }
         }
+    }
+
+    /** Stops a translation the user no longer wants, model download included. */
+    fun cancelTranslation() {
+        translationJob?.cancel()
+        translationJob = null
+        _state.update { it.copy(translating = false, translationNote = "الترجمة اتلغت") }
     }
 
     fun clearTranslation() = _state.update { it.copy(translated = null, translationNote = null) }

@@ -165,8 +165,8 @@ internal fun SettingsScreen(
             }
 
             ToggleRow(
-                title = "حذف كوكيز التبويب عند قفله",
-                subtitle = "كل تبويب ليه جلسة كوكيز منفصلة",
+                title = "مسح الكوكيز عند قفل التطبيق",
+                subtitle = "لو فعّلته، هيتسجّل خروجك من كل المواقع كل مرة تقفل التطبيق",
                 checked = state.clearOnClose,
                 palette = palette,
             ) { actions.setClearOnClose(it) }

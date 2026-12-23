@@ -20,9 +20,11 @@ android {
         applicationId = "com.eid.wedjat"
         minSdk = 31
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.3.5"
-        ndk { abiFilters += listOf("arm64-v8a") }
+        versionCode = 8
+        versionName = "0.3.6"
+        // The emulator that runs the UI checks is x86_64; a release stays arm64 only.
+        val ciAbi = providers.gradleProperty("ciAbi").orNull == "true"
+        ndk { abiFilters += if (ciAbi) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
     }
 
 
@@ -82,6 +84,10 @@ kotlin {
 
 dependencies {
     implementation(libs.geckoview)
+    // Only for the CI emulator: an x86_64 GeckoView next to the arm64 one.
+    if (providers.gradleProperty("ciAbi").orNull == "true") {
+        implementation("org.mozilla.geckoview:geckoview-x86_64:${libs.versions.geckoview.get()}")
+    }
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

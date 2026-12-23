@@ -23,7 +23,7 @@ class SettingsStore(context: Context) {
     )
     val disabledExtensions: StateFlow<Set<String>> = _disabledExtensions.asStateFlow()
 
-    private val _clearOnClose = MutableStateFlow(prefs.getBoolean(KEY_CLEAR_ON_CLOSE, true))
+    private val _clearOnClose = MutableStateFlow(prefs.getBoolean(KEY_CLEAR_ON_CLOSE, false))
     val clearOnClose: StateFlow<Boolean> = _clearOnClose.asStateFlow()
 
     private val _blockScripts = MutableStateFlow(prefs.getBoolean(KEY_BLOCK_SCRIPTS, false))

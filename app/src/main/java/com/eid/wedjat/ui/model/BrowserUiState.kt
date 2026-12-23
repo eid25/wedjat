@@ -60,7 +60,7 @@ data class BrowserUiState(
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     val extensions: List<ExtensionUi> = emptyList(),
     val notificationsAllowed: Boolean = false,
-    val clearOnClose: Boolean = true,
+    val clearOnClose: Boolean = false,
     val blockScripts: Boolean = false,
     val forceDark: Boolean = false,
     val busy: Boolean = false,
