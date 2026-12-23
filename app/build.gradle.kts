@@ -20,9 +20,17 @@ android {
         applicationId = "com.eid.wedjat"
         minSdk = 31
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.3"
+        versionCode = 6
+        versionName = "0.3.4"
         ndk { abiFilters += listOf("arm64-v8a") }
+    }
+
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { it.systemProperty("robolectric.graphicsMode", "NATIVE") }
+        }
     }
 
     buildFeatures {
@@ -81,4 +89,13 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.coroutines.android)
     implementation(libs.mlkit.translate)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+
 }
