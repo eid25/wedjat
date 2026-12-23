@@ -21,6 +21,7 @@ data class Tab(
     val blocked: Int = 0,
     /** false when the GeckoSession was released to free memory; url/title survive. */
     val live: Boolean = true,
+    val scrollY: Int = 0,
 )
 
 /**
@@ -175,6 +176,12 @@ class TabManager(
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) = Unit
+        }
+
+        session.scrollDelegate = object : GeckoSession.ScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
+                update(tabId) { if (it.scrollY != scrollY) it.copy(scrollY = scrollY) else it }
+            }
         }
 
         session.contentDelegate = object : GeckoSession.ContentDelegate {

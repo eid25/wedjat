@@ -50,11 +50,13 @@ class BrowserPresenter(
                     canGoBack = it.canGoBack,
                     canGoForward = it.canGoForward,
                     live = it.live,
+                    scrollY = it.scrollY,
                 )
             },
             activeTabId = activeId,
             blockedInActiveTab = perTab[activeId] ?: 0,
             blockedTotal = total,
+            blockingEnabled = bootState is Boot.Ready,
         )
     }.stateIn(scope, SharingStarted.Eagerly, BrowserUiState())
 

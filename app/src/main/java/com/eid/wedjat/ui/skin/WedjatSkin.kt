@@ -1,38 +1,83 @@
 package com.eid.wedjat.ui.skin
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.eid.wedjat.ui.BrowserActions
+import com.eid.wedjat.ui.model.BrowserTab
 import com.eid.wedjat.ui.model.BrowserUiState
-import com.eid.wedjat.ui.model.EngineStatus
+import com.eid.wedjat.ui.theme.Almarai
+import com.eid.wedjat.ui.theme.arabicDigits
+import kotlinx.coroutines.delay
 
 /**
- * PHASE-1 PLACEHOLDER SKIN. Deliberately plain: address bar, blocked counter,
- * tab strip. It will be thrown away when design direction A or B lands.
- * It reads only [BrowserUiState] and calls only [BrowserActions].
+ * Wedjat, direction A: the page is the screen. No address bar, no cards, no
+ * other chrome. One glass capsule floats 30dp above the bottom edge and holds
+ * the back arrow, the domain and blocking state, the blocked counter, the tab
+ * count and the menu.
  */
 @Composable
 fun WedjatSkin(
@@ -40,103 +85,654 @@ fun WedjatSkin(
     actions: BrowserActions,
     engine: @Composable (Modifier) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF15171D)),
-    ) {
-        StatusLine(state)
-        val active = state.activeTab
-        if (active != null) {
-            AddressBar(active.id, active.url, actions)
-            Controls(state, actions)
-            engine(Modifier.fillMaxWidth().weight(1f))
-        } else {
-            Text("…", color = Color(0xFFE8E6DF), modifier = Modifier.padding(16.dp))
-        }
-        TabStrip(state, actions)
-    }
-}
-
-@Composable
-private fun StatusLine(state: BrowserUiState) {
-    val label = when (state.status) {
-        EngineStatus.STARTING -> "starting engine…"
-        EngineStatus.READY -> state.engineDetail
-        EngineStatus.FAILED -> "engine error: ${state.engineDetail}"
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, color = Color(0xFF9AA0AC))
-        Text("blocked: ${state.blockedInActiveTab}", color = Color(0xFFC99A2E))
-        Text("total: ${state.blockedTotal}", color = Color(0xFF9AA0AC))
-    }
-}
-
-@Composable
-private fun AddressBar(tabId: String, url: String, actions: BrowserActions) {
-    var text by remember(tabId) { mutableStateOf(url) }
-    var edited by remember(tabId) { mutableStateOf(false) }
-    val value = if (edited) text else url
-    TextField(
-        value = value,
-        onValueChange = {
-            edited = true
-            text = it
-        },
-        singleLine = true,
-        textStyle = TextStyle(textDirection = TextDirection.Ltr, color = Color(0xFFE8E6DF)),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color(0xFF1F232C),
-            unfocusedContainerColor = Color(0xFF1F232C),
-            focusedIndicatorColor = Color(0xFF12A3A0),
-            unfocusedIndicatorColor = Color.Transparent,
-            focusedTextColor = Color(0xFFE8E6DF),
-            unfocusedTextColor = Color(0xFFE8E6DF),
-        ),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-        keyboardActions = KeyboardActions(onGo = {
-            edited = false
-            actions.navigate(value)
-        }),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+    val palette = WedjatColors.of(isDark())
+    var appeared by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { appeared = true }
+    val pageAlpha by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.90f, stiffness = 260f),
+        label = "pageAlpha",
     )
-}
+    val pageLift by animateDpAsState(
+        targetValue = if (appeared) 0.dp else 12.dp,
+        animationSpec = spring(dampingRatio = 0.90f, stiffness = 260f),
+        label = "pageLift",
+    )
 
-@Composable
-private fun Controls(state: BrowserUiState, actions: BrowserActions) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(onClick = { actions.back() }, enabled = state.canGoBack) { Text("‹") }
-        TextButton(onClick = { actions.forward() }, enabled = state.canGoForward) { Text("›") }
-        TextButton(onClick = { actions.reload() }) { Text("⟳") }
-        Text(
-            text = state.activeTab?.title.orEmpty().take(40),
-            color = Color(0xFF9AA0AC),
-            modifier = Modifier.weight(1f),
+    Box(modifier = Modifier.fillMaxSize().background(palette.ground)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = pageAlpha
+                    translationY = pageLift.toPx()
+                },
+        ) {
+            engine(Modifier.fillMaxSize())
+        }
+
+        Capsule(
+            state = state,
+            actions = actions,
+            palette = palette,
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
 }
 
 @Composable
-private fun TabStrip(state: BrowserUiState, actions: BrowserActions) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun isDark(): Boolean = androidx.compose.foundation.isSystemInDarkTheme()
+
+private enum class Mode { COMPACT, EDITING }
+
+@Composable
+private fun Capsule(
+    state: BrowserUiState,
+    actions: BrowserActions,
+    palette: WedjatColors,
+    modifier: Modifier = Modifier,
+) {
+    var mode by remember { mutableStateOf(Mode.COMPACT) }
+    var sheetOpen by remember { mutableStateOf(false) }
+
+    // Hide on scroll down, come back on scroll up or when scrolling stops.
+    var hidden by remember { mutableStateOf(false) }
+    var accumulated by remember { mutableIntStateOf(0) }
+    var lastY by remember { mutableIntStateOf(state.activeTab?.scrollY ?: 0) }
+    LaunchedEffect(state.activeTab?.scrollY) {
+        val y = state.activeTab?.scrollY ?: 0
+        accumulated += y - lastY
+        lastY = y
+        if (accumulated > 24) {
+            hidden = true
+            accumulated = 0
+        } else if (accumulated < -24) {
+            hidden = false
+            accumulated = 0
+        }
+        if (hidden) {
+            delay(700)
+            hidden = false
+            accumulated = 0
+        }
+    }
+
+    val hideOffset by animateDpAsState(
+        targetValue = if (hidden) 104.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+        label = "capsuleOffset",
+    )
+    val hideAlpha by animateFloatAsState(
+        targetValue = if (hidden) 0f else 1f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+        label = "capsuleAlpha",
+    )
+
+    val shape = RoundedCornerShape(Metrics.CapsuleRadius)
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .padding(
+                    start = Metrics.CapsuleSideInset,
+                    end = Metrics.CapsuleSideInset,
+                    bottom = Metrics.CapsuleBottom,
+                )
+                .fillMaxWidth()
+                .height(Metrics.CapsuleHeight)
+                .graphicsLayer {
+                    translationY = hideOffset.toPx()
+                    alpha = hideAlpha
+                }
+                .shadow(
+                    elevation = 24.dp,
+                    shape = shape,
+                    ambientColor = palette.shadow,
+                    spotColor = palette.shadow,
+                )
+                .clip(shape)
+                .background(palette.glass)
+                .padding(start = Metrics.PadStart, end = Metrics.PadEnd),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Metrics.Gap),
+        ) {
+            CircleButton(
+                onClick = {
+                    if (mode == Mode.EDITING) mode = Mode.COMPACT else actions.back()
+                },
+                enabled = mode == Mode.EDITING || state.canGoBack,
+                palette = palette,
+            ) { tint ->
+                if (mode == Mode.EDITING) {
+                    CloseGlyph(tint)
+                } else {
+                    BackGlyph(tint)
+                }
+            }
+
+            if (mode == Mode.EDITING) {
+                AddressField(
+                    initial = state.activeTab?.url.orEmpty(),
+                    palette = palette,
+                    modifier = Modifier.weight(1f),
+                    onSubmit = { text ->
+                        actions.navigate(text)
+                        mode = Mode.COMPACT
+                    },
+                )
+            } else {
+                DomainBlock(
+                    state = state,
+                    palette = palette,
+                    modifier = Modifier.weight(1f),
+                    onClick = { mode = Mode.EDITING },
+                )
+                CounterChip(state.blockedInActiveTab, palette)
+                TabsChip(
+                    count = state.tabs.size,
+                    palette = palette,
+                    onClick = { sheetOpen = true },
+                )
+            }
+
+            MenuButton(palette = palette, actions = actions)
+        }
+
+        if (sheetOpen) {
+            TabsSheet(
+                state = state,
+                actions = actions,
+                palette = palette,
+                onDismiss = { sheetOpen = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DomainBlock(
+    state: BrowserUiState,
+    palette: WedjatColors,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val url = state.activeTab?.url.orEmpty()
+    Column(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
-        state.tabs.forEach { tab ->
-            TextButton(onClick = { actions.selectTab(tab.id) }) {
-                val mark = if (tab.id == state.activeTabId) "•" else " "
-                val title = tab.title.ifBlank { tab.url }.take(12)
-                Text("$mark $title")
+        Text(
+            text = hostOf(url).ifBlank { "اكتب عنوان" },
+            color = palette.ink,
+            fontFamily = Almarai,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            style = TextStyle(textDirection = TextDirection.Ltr),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .background(
+                        color = if (state.blockingEnabled) palette.turquoise else palette.secondary,
+                        shape = CircleShape,
+                    ),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = if (state.blockingEnabled) "الحجب شغّال" else "الحجب مقفول",
+                color = palette.secondary,
+                fontFamily = Almarai,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.sp,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CounterChip(blocked: Int, palette: WedjatColors) {
+    val bump = remember { Animatable(1f) }
+    var previous by remember { mutableIntStateOf(blocked) }
+    LaunchedEffect(blocked) {
+        if (blocked > previous) {
+            bump.animateTo(1.14f, spring(dampingRatio = 0.55f, stiffness = 500f))
+            bump.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 500f))
+        }
+        previous = blocked
+    }
+    Column(
+        modifier = Modifier
+            .height(Metrics.ChipHeight)
+            .clip(RoundedCornerShape(Metrics.ChipRadius))
+            .background(palette.fill)
+            .padding(horizontal = Metrics.CounterPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = blocked.arabicDigits(),
+            color = palette.gold,
+            fontFamily = Almarai,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 18.sp,
+            letterSpacing = (-0.5).sp,
+            maxLines = 1,
+            modifier = Modifier.graphicsLayer {
+                scaleX = bump.value
+                scaleY = bump.value
+            },
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = "محجوب",
+            color = palette.ink.copy(alpha = 0.76f),
+            fontFamily = Almarai,
+            fontWeight = FontWeight.Bold,
+            fontSize = 9.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun TabsChip(count: Int, palette: WedjatColors, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .height(Metrics.ChipHeight)
+            .clip(RoundedCornerShape(Metrics.ChipRadius))
+            .background(palette.fill)
+            .clickable(onClick = onClick)
+            .padding(horizontal = Metrics.TabsPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        TabsGlyph(palette.ink, 15.dp)
+        Text(
+            text = count.arabicDigits(),
+            color = palette.ink,
+            fontFamily = Almarai,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 13.5.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun CircleButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    palette: WedjatColors,
+    content: @Composable (Color) -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = if (pressed) tween(90) else spring(dampingRatio = 0.9f, stiffness = 300f),
+        label = "pressScale",
+    )
+    val tint = if (enabled) palette.ink else palette.ink.copy(alpha = 0.28f)
+    Box(
+        modifier = Modifier
+            .size(Metrics.Button)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(palette.fill)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        content(tint)
+    }
+}
+
+@Composable
+private fun MenuButton(palette: WedjatColors, actions: BrowserActions) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        CircleButton(onClick = { open = true }, enabled = true, palette = palette) { tint ->
+            MenuGlyph(tint)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("إعادة تحميل", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.reload()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("تبويب جديد", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.newTab()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddressField(
+    initial: String,
+    palette: WedjatColors,
+    modifier: Modifier = Modifier,
+    onSubmit: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        keyboard?.show()
+    }
+    BasicTextField(
+        value = text,
+        onValueChange = { text = it },
+        singleLine = true,
+        textStyle = TextStyle(
+            color = palette.ink,
+            fontFamily = Almarai,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            textDirection = TextDirection.Ltr,
+        ),
+        cursorBrush = SolidColor(palette.lapiz),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onSubmit(text) }),
+        modifier = modifier
+            .focusRequester(focus)
+            .padding(horizontal = 6.dp),
+    )
+}
+
+@Composable
+private fun TabsSheet(
+    state: BrowserUiState,
+    actions: BrowserActions,
+    palette: WedjatColors,
+    onDismiss: () -> Unit,
+) {
+    val scrim by animateFloatAsState(
+        targetValue = 0.32f,
+        animationSpec = tween(durationMillis = 180),
+        label = "scrim",
+    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = scrim }
+                .background(Color.Black)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .heightIn(max = 460.dp)
+                .shadow(24.dp, RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+                .background(palette.glassStrong)
+                .navigationBarsPadding()
+                .padding(vertical = 14.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "التبويبات",
+                    color = palette.ink,
+                    fontFamily = Almarai,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 20.sp,
+                )
+                Text(
+                    text = state.tabs.size.arabicDigits(),
+                    color = palette.secondary,
+                    fontFamily = Almarai,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                )
+            }
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                state.tabs.forEach { tab ->
+                    SheetRow(
+                        tab = tab,
+                        active = tab.id == state.activeTabId,
+                        palette = palette,
+                        onSelect = {
+                            actions.selectTab(tab.id)
+                            onDismiss()
+                        },
+                        onClose = { actions.closeTab(tab.id) },
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clickable {
+                            actions.newTab()
+                            onDismiss()
+                        }
+                        .padding(horizontal = 22.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("+", color = palette.lapiz, fontFamily = Almarai, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "تبويب جديد",
+                        color = palette.ink,
+                        fontFamily = Almarai,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                    )
+                }
             }
         }
-        TextButton(onClick = { actions.newTab() }) { Text("+") }
     }
+}
+
+@Composable
+private fun SheetRow(
+    tab: BrowserTab,
+    active: Boolean,
+    palette: WedjatColors,
+    onSelect: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(if (active) palette.turquoise else Color.Transparent, CircleShape),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = tab.title.ifBlank { hostOf(tab.url) },
+                color = palette.ink,
+                fontFamily = Almarai,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (tab.live) hostOf(tab.url) else "موقوف — هيتحمّل تاني",
+                color = palette.secondary,
+                fontFamily = Almarai,
+                fontWeight = FontWeight.Normal,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clickable(onClick = onClose),
+            contentAlignment = Alignment.Center,
+        ) {
+            CloseGlyph(palette.secondary, 14.dp)
+        }
+    }
+}
+
+/* ------------------------------- glyphs ------------------------------- */
+
+@Composable
+private fun BackGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 22.dp) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round)
+        val tipX = if (rtl) w * 0.72f else w * 0.28f
+        val tailX = if (rtl) w * 0.28f else w * 0.72f
+        drawLine(tint, Offset(tipX, h * 0.5f), Offset(tailX, h * 0.2f), stroke.width, StrokeCap.Round)
+        drawLine(tint, Offset(tipX, h * 0.5f), Offset(tailX, h * 0.8f), stroke.width, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun CloseGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 16.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.25f, h * 0.25f), Offset(w * 0.75f, h * 0.75f), stroke.width, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.75f, h * 0.25f), Offset(w * 0.25f, h * 0.75f), stroke.width, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun MenuGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 20.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 2.2.dp.toPx()
+        listOf(0.28f, 0.5f, 0.72f).forEach { y ->
+            drawLine(tint, Offset(w * 0.15f, h * y), Offset(w * 0.85f, h * y), stroke, StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun TabsGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 15.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.6.dp.toPx()
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.05f, h * 0.2f),
+            size = androidx.compose.ui.geometry.Size(w * 0.7f, h * 0.7f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f),
+            style = Stroke(width = stroke),
+        )
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.25f, h * 0.05f),
+            size = androidx.compose.ui.geometry.Size(w * 0.7f, h * 0.7f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f),
+            style = Stroke(width = stroke),
+        )
+    }
+}
+
+/* ------------------------------- helpers ------------------------------- */
+
+private fun hostOf(url: String): String =
+    url.substringAfter("://").substringBefore('/').ifBlank { url }
+
+private data class WedjatColors(
+    val ground: Color,
+    val ink: Color,
+    val secondary: Color,
+    val lapiz: Color,
+    val gold: Color,
+    val turquoise: Color,
+    val glass: Color,
+    val glassStrong: Color,
+    val fill: Color,
+    val shadow: Color,
+) {
+    companion object {
+        fun of(dark: Boolean): WedjatColors = if (dark) {
+            WedjatColors(
+                ground = Color(0xFF07080B),
+                ink = Color(0xFFF2F5F9),
+                secondary = Color(0xFF8790A0),
+                lapiz = Color(0xFF8492FF),
+                gold = Color(0xFFFFC24B),
+                turquoise = Color(0xFF31DACA),
+                glass = Color(0x851A1E25),
+                glassStrong = Color(0xF21A1E25),
+                fill = Color(0x0FFFFFFF),
+                shadow = Color(0x8C000000),
+            )
+        } else {
+            WedjatColors(
+                ground = Color(0xFFF6F3EC),
+                ink = Color(0xFF0E1116),
+                secondary = Color(0xFF727A86),
+                lapiz = Color(0xFF2B3FD6),
+                gold = Color(0xFFD08F14),
+                turquoise = Color(0xFF00A094),
+                glass = Color(0x99FFFFFF),
+                glassStrong = Color(0xF7F6F3EC),
+                fill = Color(0x73FFFFFF),
+                shadow = Color(0x29181A20),
+            )
+        }
+    }
+}
+
+private object Metrics {
+    val CapsuleSideInset = 20.dp
+    val CapsuleBottom = 30.dp
+    val CapsuleHeight = 68.dp
+    val CapsuleRadius = 34.dp
+    val PadStart = 8.dp
+    val PadEnd = 10.dp
+    val Gap = 4.dp
+    val Button = 44.dp
+    val ChipHeight = 44.dp
+    val ChipRadius = 22.dp
+    val CounterPadding = 13.dp
+    val TabsPadding = 10.dp
 }
