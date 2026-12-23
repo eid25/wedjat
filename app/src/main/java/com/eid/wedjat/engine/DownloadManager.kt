@@ -32,8 +32,10 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoWebExecutor
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtensionController
+import org.mozilla.geckoview.WebRequest
 import org.mozilla.geckoview.WebResponse
 import java.io.File
 import java.io.IOException
@@ -61,6 +63,7 @@ class DownloadManager(
     private val context: Context,
     private val scope: CoroutineScope,
     private val companion: CompanionBridge? = null,
+    private val webExecutor: (() -> GeckoWebExecutor)? = null,
 ) {
 
     /**
@@ -218,6 +221,12 @@ class DownloadManager(
         notice("${DownloadText.of(lang).folderSaved} $clean")
     }
 
+    fun setTags(id: String, tags: List<String>) {
+        val clean = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8)
+        _items.update { list -> list.map { if (it.id == id) it.copy(tags = clean) else it } }
+        persist()
+    }
+
     /** Render the open page to a PDF and save it. */
     fun savePageAsPdf(session: GeckoSession, pageUrl: String) {
         scope.launch(Dispatchers.Main) {
@@ -314,7 +323,7 @@ class DownloadManager(
 
     private data class Opened(val stream: InputStream, val offset: Long, val total: Long)
 
-    private fun launch(item: DownloadItem, requestedOffset: Long, open: () -> Opened) {
+    private fun launch(item: DownloadItem, requestedOffset: Long, open: suspend () -> Opened) {
         update(item.copy(state = DownloadState.RUNNING, error = null, endedAt = null))
         persist()
         val copy = DownloadText.of(lang)
@@ -447,7 +456,76 @@ class DownloadManager(
 
     /* ------------------------------ http ------------------------------ */
 
-    private fun httpGet(url: String, referer: String?, offset: Long, etag: String?, lastModified: String?): Opened {
+    private suspend fun httpGet(
+        url: String,
+        referer: String?,
+        offset: Long,
+        etag: String?,
+        lastModified: String?,
+    ): Opened {
+        val executor = webExecutor?.invoke()
+        if (executor != null) {
+            return geckoGet(executor, url, referer, offset, etag, lastModified)
+        }
+        return directHttpGet(url, referer, offset, etag, lastModified)
+    }
+
+    /**
+     * Fetches through GeckoView's own network stack so downloads carry the browser's
+     * session cookies, DNS-over-HTTPS settings and current user agent.
+     */
+    private suspend fun geckoGet(
+        executor: GeckoWebExecutor,
+        url: String,
+        referer: String?,
+        offset: Long,
+        etag: String?,
+        lastModified: String?,
+    ): Opened {
+        val builder = WebRequest.Builder(url)
+            .method("GET")
+            .header("Accept", "*/*")
+        if (!referer.isNullOrBlank()) builder.referrer(referer)
+        if (offset > 0) {
+            builder.header("Range", "bytes=$offset-")
+            (etag ?: lastModified)?.let { builder.header("If-Range", it) }
+        }
+        val response = withContext(Dispatchers.Main) {
+            executor.fetch(builder.build()).await()
+        } ?: throw IOException("GeckoView returned no response")
+        val code = response.statusCode
+        val length = header(response, "content-length")?.toLongOrNull() ?: -1L
+        val body = response.body
+        return when (val answer = ResumePlan.answer(code, offset, length)) {
+            is ResumePlan.Answer.Partial -> Opened(
+                body ?: throw IOException("HTTP $code (empty body)"),
+                answer.offset,
+                answer.total,
+            )
+            is ResumePlan.Answer.Whole -> Opened(
+                body ?: throw IOException("HTTP $code (empty body)"),
+                0L,
+                answer.total,
+            )
+            ResumePlan.Answer.Restart -> {
+                runCatching { body?.close() }
+                if (offset <= 0L) throw IOException("HTTP $code")
+                geckoGet(executor, url, referer, 0L, null, null)
+            }
+            is ResumePlan.Answer.Failed -> {
+                runCatching { body?.close() }
+                throw IOException("HTTP ${answer.code}")
+            }
+        }
+    }
+
+    private fun directHttpGet(
+        url: String,
+        referer: String?,
+        offset: Long,
+        etag: String?,
+        lastModified: String?,
+    ): Opened {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = 20_000
@@ -471,7 +549,7 @@ class DownloadManager(
                 // cannot be continued: ask for the whole file once, from zero.
                 connection.disconnect()
                 if (offset <= 0L) throw IOException("HTTP $code")
-                httpGet(url, referer, 0L, null, null)
+                directHttpGet(url, referer, 0L, null, null)
             }
             is ResumePlan.Answer.Failed -> {
                 connection.disconnect()
@@ -480,7 +558,7 @@ class DownloadManager(
         }
     }
 
-    private fun downloadTo(url: String, referer: String?, file: File): Boolean {
+    private suspend fun downloadTo(url: String, referer: String?, file: File): Boolean {
         val opened = httpGet(url, referer, 0L, null, null)
         opened.stream.use { input -> file.outputStream().use { out -> input.copyTo(out, BUFFER) } }
         return file.length() > 0
@@ -488,7 +566,7 @@ class DownloadManager(
 
     /* ------------------------------ offline page ------------------------------ */
 
-    private fun writeOfflinePage(item: DownloadItem, inventory: PageTools.Inventory, slug: String) {
+    private suspend fun writeOfflinePage(item: DownloadItem, inventory: PageTools.Inventory, slug: String) {
         val dir = File(staging, item.id).apply { mkdirs() }
         val assets = File(dir, "files").apply { mkdirs() }
         var html = inventory.html
@@ -602,6 +680,7 @@ class DownloadManager(
             referer = referer,
             etag = etag,
             lastModified = lastModified,
+            folder = _folder.value,
         )
         _items.update { listOf(item) + it }
         return item
@@ -686,7 +765,7 @@ class DownloadManager(
         private const val OFFLINE_ASSET_LIMIT = 80
         private const val NOTIFICATION_BASE = 1000
         private const val USER_AGENT =
-            "Mozilla/5.0 (Android 14; Mobile; rv:128.0) Gecko/128.0 Firefox/128.0"
+            "Mozilla/5.0 (Android 14; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0"
     }
 }
 

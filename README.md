@@ -6,7 +6,7 @@
 A private Android browser built on Firefox's engine (GeckoView). Ad blocking is
 not an optional add-on: it is the point.
 
-**آخر إصدار / latest release:** [v0.3.3](https://github.com/eid25/wedjat/releases/tag/v0.3.3)
+**آخر إصدار / latest release:** [v0.6.2](https://github.com/eid25/wedjat/releases)
 
 ---
 
@@ -33,8 +33,13 @@ not an optional add-on: it is the point.
 - **شريط تقدم حقيقي** فوق الصفحة، وفتح لينك في تبويب خلفي من الضغط المطوّل.
 
 **التنزيل**
-- مدير تنزيل بإيقاف واستكمال، إشعارات تقدّم، مجلد مخصص.
+- مدير تنزيل عبر شبكة GeckoView (يحمل كوكيز الجلسة وDoH) بإيقاف واستكمال، إشعارات تقدّم، مجلد مخصص.
 - حفظ الصفحة أوفلاين، «حوّلها PDF»، تنزيل كل صور الصفحة، وفيديو الصفحة.
+
+**الخزنة والأمان والنسخ الاحتياطي**
+- **خزنة كلمات مرور مشفّرة محليًا** (AES-256-GCM بمفتاح Android Keystore) مع قفل تلقائي، وتعبئة تلقائية مقيدة بالنطاق (آمنة ضد iframes الخارجية)، واستيراد/تصدير JSON وCSV.
+- **DNS-over-HTTPS (DoH)** و**حماية WebRTC** و**عزل الحاويات لكل موقع** و**كشف المواقع المنتحلة** دون إنذارات كاذبة للنطاقات العربية.
+- **نسخة احتياطية كاملة مشفّرة** (PBKDF2 + AES-256-GCM) مع التحقق من الملف قبل الاستعادة.
 
 **القراءة والبحث**
 - **وضع قراءة** بيستخرج المقال بنفسه (Mozilla Readability) — عنوان، كاتب، وقت
@@ -58,15 +63,15 @@ not an optional add-on: it is the point.
 ```
 export JAVA_HOME=<jdk17>
 export ANDROID_HOME=<android-sdk-37.2>
+./gradlew :app:testDebugUnitTest
 ./gradlew assembleRelease
 ```
 
-يحتاج JDK 17، Android SDK platform 37.2، build-tools 36. التفاصيل في `docs/contributing.md`.
+يحتاج JDK 17، Android SDK platform 37.2، build-tools 36، وملف `keys/keystore.properties` لبناء `assembleRelease`. التفاصيل في `docs/contributing.md`.
 
 ### حدود معروفة
 
-- **مفيش تشغيل على جهاز لحد دلوقتي:** كل إصدار اتأكد بالبناء ومراجعة الكود وبفحص
-  محتويات الـ APK، مش بتجربة حقيقية.
+- **الاختبارات الآلية:** يتم التحقق من المنطق بالاختبارات الوحدوية (`:app:testDebugUnitTest`) وبناء الـ APK في GitHub Actions؛ لا يزال الاختبار الميداني على جهاز حقيقي موصى به قبل النشر.
 - الترجمة بتنزّل موديل ~٣٠ ميجا أول استخدام ومحتاجة خدمات جوجل بلاي.
 - القراءة الصوتية محتاجة صوت عربي مثبّت على الجهاز.
 - «ميجا موفّرة» **تقدير** من نوع الملف الممنوع — Gecko مش بيقول حجم الرد اللي منعه.
@@ -98,8 +103,13 @@ export ANDROID_HOME=<android-sdk-37.2>
   background tab.
 
 **Downloads**
-- A download manager with pause and resume, progress notifications, a custom folder.
+- A download manager routed through GeckoView's network stack (carrying session cookies and DoH) with pause and resume, progress notifications, and a custom folder.
 - Save page offline, save as PDF, all page images, and the page video.
+
+**Vault, security & backup**
+- **Local encrypted password vault** (AES-256-GCM backed by Android Keystore) with auto-lock, origin-scoped autofill (blocking cross-origin iframes), and JSON/CSV import & export.
+- **DNS-over-HTTPS (DoH)**, **WebRTC leak protection**, **per-site containers**, and **lookalike/homograph detection** that respects legitimate Arabic IDNs.
+- **Full password-encrypted backups** (PBKDF2 + AES-256-GCM) with non-destructive verification before restore.
 
 **Reader and search**
 - **Reader mode** with its own article extraction (Mozilla Readability): title,
@@ -121,12 +131,11 @@ export ANDROID_HOME=<android-sdk-37.2>
 
 ### Build
 
-Needs JDK 17, Android SDK platform 37.2 and build-tools 36. See `docs/contributing.md`.
+Needs JDK 17, Android SDK platform 37.2, build-tools 36, and `keys/keystore.properties` for signed release builds (`./gradlew :app:testDebugUnitTest` and `./gradlew assembleDebug` work without a keystore). See `docs/contributing.md`.
 
 ### Known limits
 
-- **Never run on a device so far:** every release is verified by building, reading
-  the code and inspecting the packaged APK — not by a real test run.
+- **Automated checks:** core logic is covered by JVM unit tests (`:app:testDebugUnitTest`) and debug builds in GitHub Actions; on-device smoke testing is still recommended before tagging a release.
 - Translation downloads a ~30 MB model on first use and needs Google Play services.
 - Read-aloud needs an Arabic voice installed on the phone.
 - The "MB saved" figure is an **estimate** from the blocked resource type; Gecko

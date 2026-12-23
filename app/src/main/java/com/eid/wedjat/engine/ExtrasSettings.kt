@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Everything the second wave of features switches on, in one place.
@@ -66,6 +67,12 @@ class ExtrasSettings private constructor(context: Context) {
 
     val current: Extras get() = _state.value
 
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+    fun onChanged(listener: () -> Unit) {
+        listeners += listener
+    }
+
     private fun read(): Extras = Extras(
         accent = prefs.getString(K_ACCENT, ACCENT_LAPIZ) ?: ACCENT_LAPIZ,
         capsuleWidth = prefs.getInt(K_CAPSULE_W, 68),
@@ -106,6 +113,7 @@ class ExtrasSettings private constructor(context: Context) {
         val next = update(_state.value)
         write(next)
         _state.value = next
+        listeners.forEach { it() }
     }
 
     private fun write(value: Extras) {
@@ -203,6 +211,7 @@ class ExtrasSettings private constructor(context: Context) {
             editor.apply()
         }
         _state.value = read()
+        listeners.forEach { it() }
         return applied
     }
 

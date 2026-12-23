@@ -3,6 +3,9 @@ package com.eid.wedjat.ui
 import com.eid.wedjat.core.UiLang
 import com.eid.wedjat.library.Gesture
 import com.eid.wedjat.library.GestureAction
+import com.eid.wedjat.library.PermissionDecision
+import com.eid.wedjat.library.SitePermissionKind
+import com.eid.wedjat.library.ToolbarAction
 import com.eid.wedjat.ui.model.PrivacyFlag
 
 interface BrowserActions : DownloadsActions, ReaderActions, SearchActions {
@@ -117,4 +120,71 @@ interface BrowserActions : DownloadsActions, ReaderActions, SearchActions {
     fun pauseCurrentSite()
     fun resumeCurrentSite()
     fun resetPrivacyNumbers()
+
+    /* ----------------------- 50-features expansion ----------------------- */
+
+    // Tabs, groups, private mode, profiles, split screen (#1, #5, #6, #7, #8, #9, #10, #34, #35, #39)
+    fun setGroupColor(groupId: String, colorIndex: Int)
+    fun suspendTab(tabId: String)
+    fun suspendBackgroundTabs()
+    fun closeNonPinnedTabs()
+    fun setSplitTab(tabId: String?)
+    fun swapSplitTabs()
+    fun selectAdjacentTab(delta: Int)
+    fun newPrivateTab(url: String? = null)
+    fun closeAllPrivateTabs()
+    fun setPrivateLockEnabled(enabled: Boolean)
+    fun unlockPrivateTabs()
+    fun cancelPrivateUnlock()
+    fun setVerticalTabs(enabled: Boolean)
+    fun selectProfile(profileId: String)
+    fun createProfile(name: String, colorIndex: Int)
+    fun deleteProfile(profileId: String)
+
+    // Start screen, shortcuts, QR, clipboard (#11, #13, #14, #16, #17, #18, #49)
+    fun openStartScreen()
+    fun dismissStartScreen()
+    fun addHomeShortcut(title: String, url: String)
+    fun removeHomeShortcut(id: String)
+    fun moveHomeShortcut(id: String, delta: Int)
+    fun addSearchShortcut(keyword: String, name: String, template: String)
+    fun removeSearchShortcut(keyword: String)
+    fun openQrScanner()
+    fun submitQrRaw(rawText: String)
+    fun confirmQrOpen()
+    fun dismissQrPreview()
+    fun checkClipboardForUrl()
+    fun openClipboardOffer()
+    fun dismissClipboardOffer()
+    fun setBackgroundPreset(presetId: String)
+    fun setToolbarActions(actions: List<ToolbarAction>)
+
+    // Media, Focus mode, Notes (#26, #27, #28, #29, #48)
+    fun setVideoSpeed(rate: Float)
+    fun toggleVideoFullscreen()
+    fun enterPictureInPicture()
+    fun setFocusMode(durationMs: Long)
+    fun savePageNote(text: String)
+    fun deletePageNote(url: String)
+
+    // Site permissions, site data, HTTPS-Only, hide recents (#31, #32, #33, #37, #40)
+    fun setSitePermission(host: String, kind: SitePermissionKind, decision: PermissionDecision, durationMs: Long? = null)
+    fun clearSiteData(host: String)
+    fun setHttpsOnly(enabled: Boolean)
+    fun allowHttpsWarning()
+    fun dismissHttpsWarning()
+    fun removeHttpsException(host: String)
+    fun setHideRecents(enabled: Boolean)
+
+    // Share, Send Tab, Encrypted Sync, Encrypted Vault (#44, #45, #46, #47)
+    fun shareCleanLink()
+    fun copyCleanLink()
+    fun sharePageText()
+    fun shareScreenshot()
+    fun createSendTabToken(passphrase: String): String?
+    fun openReceivedTabToken(token: String, passphrase: String): Boolean
+    fun exportEncryptedSync(passphrase: String): String?
+    fun importEncryptedSync(token: String, passphrase: String): Boolean
+    fun exportEncryptedVault(passphrase: String): String?
+    fun importEncryptedVault(token: String, passphrase: String): Boolean
 }

@@ -532,15 +532,60 @@ private fun ReadingListBody(
     tones: ReaderTones,
     onClose: () -> Unit,
 ) {
+    var query by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    val categories = remember(pages) {
+        (listOf(SavedPage.DEFAULT_CATEGORY, "عمل", "دراسة", "تقنية") + pages.map { it.category }).distinct()
+    }
+    val filtered = remember(pages, query, selectedCategory) {
+        val q = query.trim()
+        pages.filter { p ->
+            (selectedCategory == null || p.category == selectedCategory) &&
+                (q.isEmpty() || p.title.contains(q, true) || p.url.contains(q, true) || p.category.contains(q, true))
+        }
+    }
     Column {
         Text("قائمة القراءة", color = tones.ink, fontFamily = Almarai, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .clip(RoundedCornerShape(19.dp))
+                .background(tones.fill)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (query.isEmpty()) {
+                Text("بحث في قائمة القراءة…", color = tones.muted, fontFamily = Almarai, fontSize = 11.5.sp)
+            }
+            androidx.compose.foundation.text.BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = tones.ink, fontFamily = Almarai, fontSize = 12.sp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            GlyphChip(if (selectedCategory == null) "• الكل" else "الكل", tones) { selectedCategory = null }
+            categories.forEach { cat ->
+                GlyphChip(if (selectedCategory == cat) "• $cat" else cat, tones) {
+                    selectedCategory = if (selectedCategory == cat) null else cat
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         if (pages.isEmpty()) {
             Text("لسه مفيش صفحات محفوظة", color = tones.muted, fontFamily = Almarai, fontSize = 12.sp)
             return@Column
         }
         LazyColumn {
-            items(pages) { page ->
+            items(filtered) { page ->
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -560,12 +605,18 @@ private fun ReadingListBody(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            hostOf(page.url) + if (page.read) " · مقروءة" else "",
+                            "${hostOf(page.url)} · ${page.category}" + if (page.read) " · مقروءة" else "",
                             color = tones.muted,
                             fontFamily = Almarai,
                             fontSize = 10.5.sp,
                         )
                     }
+                    GlyphChip(page.category, tones) {
+                        val idx = categories.indexOf(page.category)
+                        val next = categories[(idx + 1) % categories.size]
+                        actions.readerSetPageCategory(page.url, next)
+                    }
+                    Spacer(Modifier.width(4.dp))
                     Box(
                         modifier = Modifier.size(32.dp).clickable { actions.readerRemovePage(page.url) },
                         contentAlignment = Alignment.Center,

@@ -56,6 +56,7 @@ object BackupManager {
 
     /** Engine databases worth carrying. Cookies are the session logins; places is history. */
     private val ENGINE_DBS = listOf("cookies.sqlite" to true, "places.sqlite" to false)
+    private val ALLOWED_ENGINE_FILES = ENGINE_DBS.map { it.first }.toSet()
 
     data class Summary(val prefs: Int, val vault: Int, val files: Int, val needsRestart: Boolean)
 
@@ -154,7 +155,7 @@ object BackupManager {
             val prefs = writePrefs(context, payload.optJSONObject("prefs"))
             val vaultCount = 0
             val files = writeEngineFiles(context, payload.optJSONObject("files"))
-            Outcome.Ok(Summary(prefs, vaultCount, files, files > 0))
+            Outcome.Ok(Summary(prefs, vaultCount, files, files > 0 || prefs > 0))
         }.getOrElse {
             Log.w(TAG, "restore failed", it)
             Outcome.Failed(Reason.IO)
@@ -300,18 +301,58 @@ object BackupManager {
         var count = 0
         val root = context.filesDir
         for (path in files.keys()) {
-            if (path.contains("..")) continue
+            val target = safeEngineTarget(root, path) ?: continue
             val bytes = runCatching {
                 Base64.decode(files.optString(path), Base64.NO_WRAP)
             }.getOrNull() ?: continue
-            val target = File(root, path)
+            if (bytes.size > FILE_BUDGET) continue
             runCatching {
-                target.parentFile?.mkdirs()
-                target.writeBytes(bytes)
+                writeSqliteAtomically(target, bytes)
                 count++
             }.onFailure { Log.w(TAG, "restore $path failed", it) }
         }
         return count
+    }
+
+    /**
+     * Resolves an engine database path strictly inside [root] and limited to the
+     * known Gecko SQLite databases so a crafted backup cannot overwrite unrelated
+     * app files (such as `vault.enc`) or escape `filesDir`.
+     */
+    internal fun safeEngineTarget(root: File, relativePath: String): File? {
+        val trimmed = relativePath.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("/") || trimmed.startsWith("\\") || trimmed.contains('\\')) {
+            return null
+        }
+        val segments = trimmed.split('/')
+        if (segments.any { it.isEmpty() || it == "." || it == ".." }) return null
+        if (segments.last() !in ALLOWED_ENGINE_FILES) return null
+        val rootCanonical = runCatching { root.canonicalPath }.getOrNull() ?: return null
+        val target = File(root, trimmed)
+        val targetCanonical = runCatching { target.canonicalPath }.getOrNull() ?: return null
+        if (!targetCanonical.startsWith(rootCanonical + File.separator)) return null
+        return target
+    }
+
+    /**
+     * Deletes stale SQLite WAL/SHM/journal sidecars before replacing the database file,
+     * preventing SQLite from replaying an old write-ahead log over the restored snapshot.
+     */
+    internal fun writeSqliteAtomically(target: File, bytes: ByteArray) {
+        val parent = target.parentFile ?: error("missing parent for ${target.path}")
+        parent.mkdirs()
+        listOf("-wal", "-shm", "-journal").forEach { suffix ->
+            File(parent, "${target.name}$suffix").delete()
+        }
+        val tmp = File(parent, "${target.name}.tmp")
+        try {
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(target)) {
+                target.writeBytes(bytes)
+            }
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
     }
 
     private fun relative(context: Context, file: File): String =

@@ -16,6 +16,7 @@ fun BrowserHost(
     state: BrowserUiState,
     actions: BrowserActions,
     engine: @Composable (Modifier) -> Unit,
+    splitEngine: (@Composable (Modifier) -> Unit)? = null,
     extensionPrompt: com.eid.wedjat.engine.ExtensionPermissionRequest? = null,
 ) {
     // Back belongs to whatever is on top. While a screen, the reader or a sheet is
@@ -23,7 +24,14 @@ fun BrowserHost(
     val pageOwnsBack = state.canGoBack &&
         state.screen == Screen.BROWSER &&
         !state.reader.visible &&
-        state.sheet == null
+        state.sheet == null &&
+        !state.showStartScreen
     BackHandler(enabled = pageOwnsBack) { actions.back() }
-    WedjatSkin(state = state, actions = actions, engine = engine, extensionPrompt = extensionPrompt)
+    WedjatSkin(
+        state = state,
+        actions = actions,
+        engine = engine,
+        splitEngine = splitEngine,
+        extensionPrompt = extensionPrompt,
+    )
 }

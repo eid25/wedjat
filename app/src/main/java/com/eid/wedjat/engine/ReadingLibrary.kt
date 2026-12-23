@@ -12,7 +12,12 @@ data class SavedPage(
     val title: String,
     val addedAt: Long,
     val read: Boolean = false,
-)
+    val category: String = DEFAULT_CATEGORY,
+) {
+    companion object {
+        const val DEFAULT_CATEGORY = "عام"
+    }
+}
 
 data class SavedQuote(
     val text: String,
@@ -40,14 +45,22 @@ class ReadingLibrary(context: Context) {
 
     /* ---------------------------- reading list ---------------------------- */
 
-    fun addPage(url: String, title: String): Boolean {
+    fun addPage(url: String, title: String, category: String = SavedPage.DEFAULT_CATEGORY): Boolean {
         if (url.isBlank()) return false
         if (_readingList.value.any { it.url == url }) return false
-        val next = (listOf(SavedPage(url, title.ifBlank { url }, System.currentTimeMillis())) +
+        val cleanCat = category.trim().ifBlank { SavedPage.DEFAULT_CATEGORY }
+        val next = (listOf(SavedPage(url, title.ifBlank { url }, System.currentTimeMillis(), read = false, category = cleanCat)) +
             _readingList.value).take(MAX_PAGES)
         _readingList.value = next
         savePages(next)
         return true
+    }
+
+    fun setCategory(url: String, category: String) {
+        val cleanCat = category.trim().ifBlank { SavedPage.DEFAULT_CATEGORY }
+        val next = _readingList.value.map { if (it.url == url) it.copy(category = cleanCat) else it }
+        _readingList.value = next
+        savePages(next)
     }
 
     fun removePage(url: String) {
@@ -114,6 +127,7 @@ class ReadingLibrary(context: Context) {
                 title = o.optString("title"),
                 addedAt = o.optLong("addedAt"),
                 read = o.optBoolean("read"),
+                category = o.optString("category", SavedPage.DEFAULT_CATEGORY).ifBlank { SavedPage.DEFAULT_CATEGORY },
             )
         }
     }.getOrDefault(emptyList())
@@ -126,7 +140,8 @@ class ReadingLibrary(context: Context) {
                     .put("url", it.url)
                     .put("title", it.title)
                     .put("addedAt", it.addedAt)
-                    .put("read", it.read),
+                    .put("read", it.read)
+                    .put("category", it.category),
             )
         }
         prefs.edit().putString(KEY_PAGES, array.toString()).apply()

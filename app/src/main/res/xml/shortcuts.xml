@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_tab"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_new_tab">
+        <intent
+            android:action="com.eid.wedjat.ACTION_NEW_TAB"
+            android:targetPackage="com.eid.wedjat"
+            android:targetClass="com.eid.wedjat.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="private_tab"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_private_tab">
+        <intent
+            android:action="com.eid.wedjat.ACTION_PRIVATE_TAB"
+            android:targetPackage="com.eid.wedjat"
+            android:targetClass="com.eid.wedjat.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_search"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="com.eid.wedjat.ACTION_SEARCH"
+            android:targetPackage="com.eid.wedjat"
+            android:targetClass="com.eid.wedjat.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="downloads"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_downloads">
+        <intent
+            android:action="com.eid.wedjat.ACTION_DOWNLOADS"
+            android:targetPackage="com.eid.wedjat"
+            android:targetClass="com.eid.wedjat.MainActivity" />
+    </shortcut>
+</shortcuts>

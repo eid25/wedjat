@@ -1,5 +1,8 @@
 package com.eid.wedjat.engine
 
+import com.eid.wedjat.core.UiLang
+import com.eid.wedjat.library.Typosquat
+import com.eid.wedjat.library.UrlTools
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,7 +36,7 @@ object SecurityWatch {
     }
 
     /** Called on every location change: the address-level check. */
-    fun checkAddress(url: String?, warnFake: Boolean) {
+    fun checkAddress(url: String?, warnFake: Boolean, lang: UiLang = UiLang.current()) {
         if (!warnFake) {
             clear()
             return
@@ -42,28 +45,46 @@ object SecurityWatch {
             clear()
             return
         }
-        val punycode = host.contains("xn--", ignoreCase = true)
-        val nonAscii = host.any { it.code > 127 }
-        if (!punycode && !nonAscii) {
+        val spoofKind = classifyHost(host)
+        if (spoofKind == null) {
             if (_warning.value?.certProblem != true) clear()
             return
         }
+        val en = lang == UiLang.EN
+        val detail = when (spoofKind) {
+            is SpoofKind.Lookalike -> if (en) {
+                "This address looks very close to ${spoofKind.looksLike}. Double-check before entering any password."
+            } else {
+                "العنوان ده شبه ${spoofKind.looksLike} جدًا. اتأكد إنه الموقع الحقيقي قبل ما تدخل أي بيانات."
+            }
+            SpoofKind.MixedScript -> if (en) {
+                "This address mixes letters from different alphabets, a common trick for spoofing sites."
+            } else {
+                "الموقع ده بيخلط حروف من أبجديات مختلفة بتشبه بعض — ده أسلوب مشهور في انتحال المواقع."
+            }
+            SpoofKind.MalformedPunycode -> if (en) {
+                "This address uses an unusual encoded domain label. Check it carefully before continuing."
+            } else {
+                "اسم الموقع فيه ترميز غير طبيعي. اتأكد إنه الموقع اللي تقصده قبل ما تدخل أي بيانات."
+            }
+        }
         _warning.value = Warning(
             host = host,
-            title = "العنوان شكله مش طبيعي",
-            detail = if (punycode) {
-                "الموقع ده بيستخدم حروف مش لاتينية بتشبه حروف إنجليزية عادية — ده أسلوب مشهور في انتحال المواقع."
-            } else {
-                "اسم الموقع فيه حروف مش لاتينية. اتأكد إنه الموقع اللي تقصده قبل ما تدخل أي بيانات."
-            },
+            title = if (en) "This address looks unusual" else "العنوان شكله مش طبيعي",
+            detail = detail,
             certProblem = false,
         )
     }
 
     /** Called from the progress delegate with Gecko's verdict on the connection. */
-    fun checkCertificate(url: String?, info: GeckoSession.ProgressDelegate.SecurityInformation?, warnWeak: Boolean) {
+    fun checkCertificate(
+        url: String?,
+        info: GeckoSession.ProgressDelegate.SecurityInformation?,
+        warnWeak: Boolean,
+        lang: UiLang = UiLang.current(),
+    ) {
         if (info == null || !warnWeak) return
-        val host = hostOf(url) ?: info.host ?: return
+        val host = hostOf(url) ?: info.host.takeIf { it.isNotBlank() } ?: return
         val mixed = info.mixedModeActive == GeckoSession.ProgressDelegate.SecurityInformation.CONTENT_LOADED ||
             info.mixedModePassive == GeckoSession.ProgressDelegate.SecurityInformation.CONTENT_LOADED
         val insecure = !info.isSecure && (url?.startsWith("https", ignoreCase = true) == true)
@@ -71,22 +92,84 @@ object SecurityWatch {
             if (_warning.value?.certProblem == true) clear()
             return
         }
+        val en = lang == UiLang.EN
         _warning.value = Warning(
             host = host,
-            title = if (insecure) "الاتصال مش مؤمّن" else "الصفحة بتحمّل حاجات مش مؤمّنة",
-            detail = if (insecure) {
-                "الشهادة مش سليمة أو الاتصال مش مشفّر. متبعتش كلمة سر ولا بيانات هنا."
+            title = if (en) {
+                if (insecure) "Connection is not secure" else "Page loads insecure content"
             } else {
-                "الصفحة https بس فيه محتوى بيتحمّل من غير تشفير، وممكن حد يتلاعب فيه."
+                if (insecure) "الاتصال مش مؤمّن" else "الصفحة بتحمّل حاجات مش مؤمّنة"
+            },
+            detail = if (en) {
+                if (insecure) {
+                    "The certificate is invalid or the connection is unencrypted. Do not send passwords or personal data here."
+                } else {
+                    "This HTTPS page loads some content without encryption, which could be tampered with."
+                }
+            } else {
+                if (insecure) {
+                    "الشهادة مش سليمة أو الاتصال مش مشفّر. متبعتش كلمة سر ولا بيانات هنا."
+                } else {
+                    "الصفحة https بس فيه محتوى بيتحمّل من غير تشفير، وممكن حد يتلاعب فيه."
+                }
             },
             certProblem = true,
         )
     }
 
+    internal sealed interface SpoofKind {
+        data class Lookalike(val looksLike: String) : SpoofKind
+        data object MixedScript : SpoofKind
+        data object MalformedPunycode : SpoofKind
+    }
+
+    /**
+     * Distinguishes real spoofing signals (brand lookalikes, mixed-script labels like
+     * Latin + Cyrillic, malformed punycode) from legitimate single-script IDNs such as
+     * Arabic domains (`مصر.مصر` / `xn--wgbh1c.xn--wgbh1c`).
+     */
+    internal fun classifyHost(host: String): SpoofKind? {
+        Typosquat.check(host)?.let { return SpoofKind.Lookalike(it.looksLike) }
+        val labels = host.split('.').filter { it.isNotEmpty() }
+        for (rawLabel in labels) {
+            val label = rawLabel.lowercase()
+            val decoded = if (label.startsWith("xn--")) {
+                val out = Typosquat.decodeLabel(label)
+                if (out == label) return SpoofKind.MalformedPunycode
+                out
+            } else {
+                label
+            }
+            if (hasMixedScripts(decoded)) return SpoofKind.MixedScript
+        }
+        return null
+    }
+
+    private fun hasMixedScripts(label: String): Boolean {
+        var seen: Character.UnicodeScript? = null
+        var index = 0
+        while (index < label.length) {
+            val cp = label.codePointAt(index)
+            index += Character.charCount(cp)
+            val script = Character.UnicodeScript.of(cp)
+            if (script == Character.UnicodeScript.COMMON ||
+                script == Character.UnicodeScript.INHERITED ||
+                script == Character.UnicodeScript.UNKNOWN
+            ) {
+                continue
+            }
+            if (seen == null) {
+                seen = script
+            } else if (seen != script) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun hostOf(url: String?): String? {
         val raw = url?.trim().orEmpty()
         if (raw.isEmpty() || !raw.contains("://")) return null
-        val host = runCatching { android.net.Uri.parse(raw).host }.getOrNull() ?: return null
-        return host.lowercase().removePrefix("www.").takeIf { it.isNotEmpty() }
+        return UrlTools.host(raw).takeIf { it.isNotEmpty() }
     }
 }

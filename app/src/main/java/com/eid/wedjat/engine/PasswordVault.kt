@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
+import com.eid.wedjat.library.HostMatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,9 +41,22 @@ data class VaultEntry(
  * AES-GCM blob (version byte, 12-byte nonce, ciphertext). Nothing here talks to a
  * server, and there is no cloud copy: a password saved here exists on this phone.
  */
-class PasswordVault(private val context: Context) {
+class PasswordVault internal constructor(
+    private val file: File,
+    private val crypto: VaultCrypto,
+) {
 
-    private val file = File(context.filesDir, "vault.enc")
+    constructor(context: Context) : this(
+        file = File(context.filesDir, "vault.enc"),
+        crypto = KeystoreVaultCrypto,
+    )
+
+    internal interface VaultCrypto {
+        fun encrypt(plain: String): ByteArray
+        fun decrypt(blob: ByteArray): String
+    }
+
+    private val ioLock = Any()
 
     private val _entries = MutableStateFlow<List<VaultEntry>>(emptyList())
     val entries: StateFlow<List<VaultEntry>> = _entries.asStateFlow()
@@ -54,18 +68,37 @@ class PasswordVault(private val context: Context) {
     private var loaded = false
 
     suspend fun load() = withContext(Dispatchers.IO) {
-        if (loaded) return@withContext
-        loaded = true
-        if (!file.exists()) return@withContext
-        runCatching {
-            val blob = file.readBytes()
-            parse(decrypt(blob))
-        }.onSuccess { list -> _entries.value = list }
-            .onFailure { t ->
-                Log.e(TAG, "vault could not be opened", t)
-                _error.value = "الخزنة مش قادرة تتفتح: ${t.message ?: t::class.java.simpleName}"
-            }
+        synchronized(ioLock) {
+            if (loaded) return@withContext
+            val list = readFromDiskLocked() ?: return@withContext
+            _entries.value = list
+            _error.value = null
+            loaded = true
+        }
     }
+
+    /**
+     * Reads the current entries from disk without mutating [loaded] or [_entries].
+     * Returns an empty list when no vault file exists yet, or null if an existing file
+     * could not be decrypted so callers never overwrite an unreadable vault.
+     */
+    private fun readFromDiskLocked(): List<VaultEntry>? {
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            val blob = file.readBytes()
+            parse(crypto.decrypt(blob))
+        }.onFailure { t ->
+            runCatching { Log.e(TAG, "vault could not be opened", t) }
+            _error.value = "الخزنة مش قادرة تتفتح: ${t.message ?: t::class.java.simpleName}"
+        }.getOrNull()
+    }
+
+    /**
+     * Current base list for a write: in-memory entries when unlocked, or freshly read
+     * from disk when locked so a save after backgrounding never wipes earlier entries.
+     */
+    private fun currentEntriesForWriteLocked(): List<VaultEntry>? =
+        if (loaded) _entries.value else readFromDiskLocked()
 
     /**
      * Drops every decrypted password and makes the next open read the file again.
@@ -74,8 +107,10 @@ class PasswordVault(private val context: Context) {
      * should still hold the passwords in clear text.
      */
     fun lock() {
-        _entries.value = emptyList()
-        loaded = false
+        synchronized(ioLock) {
+            _entries.value = emptyList()
+            loaded = false
+        }
     }
 
     fun search(query: String): List<VaultEntry> {
@@ -89,35 +124,79 @@ class PasswordVault(private val context: Context) {
     }
 
     /** The entries that belong to a host, for filling a page. */
-    fun forHost(host: String?): List<VaultEntry> {
-        val clean = PrivacySettings.normalizeHost(host) ?: return emptyList()
-        return _entries.value.filter { entry ->
-            val entryHost = PrivacySettings.normalizeHost(entry.host) ?: return@filter false
+    fun forHost(host: String?): List<VaultEntry> = filterForHost(_entries.value, host)
+
+    private fun filterForHost(list: List<VaultEntry>, host: String?): List<VaultEntry> {
+        val clean = HostMatch.normalize(host) ?: return emptyList()
+        return list.filter { entry ->
+            val entryHost = HostMatch.normalize(entry.host) ?: return@filter false
             // A password saved for login.example.com belongs to that host only; a
             // password saved for example.com covers its subdomains.
-            PrivacySettings.matches(clean, entryHost)
+            HostMatch.covers(clean, entryHost)
         }
     }
 
     suspend fun add(entry: VaultEntry): VaultEntry = withContext(Dispatchers.IO) {
-        val withId = if (entry.id.isBlank()) entry.copy(id = UUID.randomUUID().toString()) else entry
-        val next = _entries.value.filterNot { it.id == withId.id } + withId
-        persist(next)
-        _entries.value = next
-        withId
+        synchronized(ioLock) {
+            val withId = if (entry.id.isBlank()) entry.copy(id = UUID.randomUUID().toString()) else entry
+            val current = currentEntriesForWriteLocked() ?: return@withContext withId
+            val next = current.filterNot { it.id == withId.id } + withId
+            if (persist(next) && loaded) {
+                _entries.value = next
+            }
+            withId
+        }
     }
+
+    /**
+     * Inserts or updates a login for [host] + [username], safely preserving every other
+     * saved entry even if the vault is currently locked in memory. Returns true if an
+     * existing entry was updated, false if a new entry was added, or null on write failure.
+     */
+    suspend fun saveForHost(host: String, username: String, password: String): Boolean? =
+        withContext(Dispatchers.IO) {
+            synchronized(ioLock) {
+                val current = currentEntriesForWriteLocked() ?: return@withContext null
+                val existing = filterForHost(current, host)
+                    .firstOrNull { it.username.equals(username, ignoreCase = true) }
+                val updated = existing != null
+                val entry = if (existing != null) {
+                    existing.copy(password = password, updatedAt = System.currentTimeMillis())
+                } else {
+                    VaultEntry(
+                        id = UUID.randomUUID().toString(),
+                        title = host,
+                        username = username,
+                        password = password,
+                        url = "https://$host",
+                    )
+                }
+                val next = current.filterNot { it.id == entry.id } + entry
+                if (!persist(next)) return@withContext null
+                if (loaded) _entries.value = next
+                updated
+            }
+        }
 
     suspend fun update(entry: VaultEntry) = add(entry)
 
     suspend fun remove(id: String) = withContext(Dispatchers.IO) {
-        val next = _entries.value.filterNot { it.id == id }
-        persist(next)
-        _entries.value = next
+        synchronized(ioLock) {
+            val current = currentEntriesForWriteLocked() ?: return@withContext
+            val next = current.filterNot { it.id == id }
+            if (persist(next) && loaded) {
+                _entries.value = next
+            }
+        }
     }
 
     suspend fun clear() = withContext(Dispatchers.IO) {
-        runCatching { file.delete() }
-        _entries.value = emptyList()
+        synchronized(ioLock) {
+            runCatching { file.delete() }
+            _entries.value = emptyList()
+            _error.value = null
+            loaded = true
+        }
     }
 
     /* ---------------------------- import / export ---------------------------- */
@@ -164,11 +243,14 @@ class PasswordVault(private val context: Context) {
             else -> parseCsv(trimmed)
         } ?: return@withContext -1
         if (parsed.isEmpty()) return@withContext 0
-        val merged = (_entries.value + parsed.map { it.copy(id = UUID.randomUUID().toString()) })
-            .distinctBy { it.username.lowercase() to it.host.lowercase() }
-        persist(merged)
-        _entries.value = merged
-        parsed.size
+        synchronized(ioLock) {
+            val current = currentEntriesForWriteLocked() ?: return@withContext -1
+            val merged = (current + parsed.map { it.copy(id = UUID.randomUUID().toString()) })
+                .distinctBy { it.username.lowercase() to it.host.lowercase() }
+            if (!persist(merged)) return@withContext -1
+            if (loaded) _entries.value = merged
+            parsed.size
+        }
     }
 
     private fun parseBackup(text: String): List<VaultEntry>? = runCatching {
@@ -273,7 +355,7 @@ class PasswordVault(private val context: Context) {
 
     private fun parse(json: String): List<VaultEntry> = parseArray(json).orEmpty()
 
-    private fun persist(entries: List<VaultEntry>) {
+    private fun persist(entries: List<VaultEntry>): Boolean {
         val array = JSONArray()
         entries.forEach { entry ->
             array.put(
@@ -287,44 +369,59 @@ class PasswordVault(private val context: Context) {
                     .put("updatedAt", entry.updatedAt),
             )
         }
-        runCatching { file.writeBytes(encrypt(array.toString())) }
-            .onFailure { Log.e(TAG, "vault write failed", it) }
+        return runCatching {
+            val encrypted = crypto.encrypt(array.toString())
+            file.parentFile?.mkdirs()
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeBytes(encrypted)
+            if (!tmp.renameTo(file)) {
+                // Fallback if renameTo fails on an existing destination.
+                file.writeBytes(encrypted)
+                tmp.delete()
+            }
+            true
+        }.onFailure {
+            Log.e(TAG, "vault write failed", it)
+            _error.value = "فشل حفظ الخزنة: ${it.message ?: it::class.java.simpleName}"
+        }.getOrDefault(false)
     }
 
-    private fun encrypt(plain: String): ByteArray {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val iv = cipher.iv
-        val body = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-        return byteArrayOf(VERSION) + iv + body
-    }
+    private object KeystoreVaultCrypto : VaultCrypto {
+        override fun encrypt(plain: String): ByteArray {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+            val iv = cipher.iv
+            val body = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            return byteArrayOf(VERSION) + iv + body
+        }
 
-    private fun decrypt(blob: ByteArray): String {
-        require(blob.size > 1 + IV_BYTES) { "vault file is too short" }
-        require(blob[0] == VERSION) { "unknown vault version ${blob[0]}" }
-        val iv = blob.copyOfRange(1, 1 + IV_BYTES)
-        val body = blob.copyOfRange(1 + IV_BYTES, blob.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
-        return String(cipher.doFinal(body), Charsets.UTF_8)
-    }
+        override fun decrypt(blob: ByteArray): String {
+            require(blob.size > 1 + IV_BYTES) { "vault file is too short" }
+            require(blob[0] == VERSION) { "unknown vault version ${blob[0]}" }
+            val iv = blob.copyOfRange(1, 1 + IV_BYTES)
+            val body = blob.copyOfRange(1 + IV_BYTES, blob.size)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+            return String(cipher.doFinal(body), Charsets.UTF_8)
+        }
 
-    /** The key never leaves the Keystore: it is created there and only referenced here. */
-    private fun secretKey(): SecretKey {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(
-            KeyGenParameterSpec.Builder(
-                ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        /** The key never leaves the Keystore: it is created there and only referenced here. */
+        private fun secretKey(): SecretKey {
+            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            (keyStore.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            generator.init(
+                KeyGenParameterSpec.Builder(
+                    ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build(),
             )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build(),
-        )
-        return generator.generateKey()
+            return generator.generateKey()
+        }
     }
 
     companion object {

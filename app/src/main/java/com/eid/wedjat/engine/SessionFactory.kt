@@ -2,6 +2,7 @@ package com.eid.wedjat.engine
 
 import com.eid.wedjat.library.SiteContainers
 import com.eid.wedjat.library.UrlTools
+import com.eid.wedjat.library.ProfileModel
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 
@@ -22,10 +23,18 @@ class SessionFactory(
      * The cookie jar a page for [url] belongs in. With containers off, or for a host
      * that cannot own one, this is the shared jar every ordinary tab uses.
      */
-    fun containerFor(url: String?): String {
-        if (!containersEnabled()) return SiteContainers.SHARED
-        val host = if (url.isNullOrBlank()) null else UrlTools.host(url)
-        return SiteContainers.containerFor(host, enabled = true)
+    fun containerFor(url: String?, profileId: String = ProfileModel.DEFAULT_PROFILE_ID): String {
+        val base = if (!containersEnabled()) {
+            SiteContainers.SHARED
+        } else {
+            val host = if (url.isNullOrBlank()) null else UrlTools.host(url)
+            SiteContainers.containerFor(host, enabled = true)
+        }
+        return if (profileId == ProfileModel.DEFAULT_PROFILE_ID) {
+            base
+        } else {
+            "${ProfileModel.contextPrefix(profileId, false)}-$base"
+        }
     }
 
     /**
@@ -34,10 +43,14 @@ class SessionFactory(
      * A blank [fromUrl] is a new tab: it starts in the shared jar, so the first
      * site it opens has to move into that site's own jar like any other move.
      */
-    fun crossesContainer(fromUrl: String?, toUrl: String?): Boolean {
+    fun crossesContainer(
+        fromUrl: String?,
+        toUrl: String?,
+        profileId: String = ProfileModel.DEFAULT_PROFILE_ID,
+    ): Boolean {
         if (!containersEnabled()) return false
         if (toUrl.isNullOrBlank()) return false
-        return containerFor(fromUrl) != containerFor(toUrl)
+        return containerFor(fromUrl, profileId) != containerFor(toUrl, profileId)
     }
 
     fun create(

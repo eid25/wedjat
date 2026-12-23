@@ -26,6 +26,8 @@ data class DownloadItem(
     val lastModified: String? = null,
     val startedAt: Long = System.currentTimeMillis(),
     val endedAt: Long? = null,
+    val folder: String = "Wedjat",
+    val tags: List<String> = emptyList(),
 ) {
     /** 0..100, or -1 while the server has not told us the size. */
     val percent: Int

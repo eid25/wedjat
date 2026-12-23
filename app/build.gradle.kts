@@ -20,8 +20,8 @@ android {
         applicationId = "com.eid.wedjat"
         minSdk = 31
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.6.0"
+        versionCode = 14
+        versionName = "0.6.2"
         // The emulator that runs the UI checks is x86_64; a release stays arm64 only.
         val ciAbi = providers.gradleProperty("ciAbi").orNull == "true"
         ndk { abiFilters += if (ciAbi) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
@@ -59,8 +59,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -95,10 +99,36 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.coroutines.android)
     implementation(libs.mlkit.translate)
+    implementation("com.google.zxing:core:3.5.3")
 
     testImplementation(libs.junit)
 
     // android.jar ships stubs for org.json, and the reader's extraction JSON needs
     // the real parser on the unit-test classpath.
     testImplementation(libs.json)
+}
+
+// Fail loudly instead of silently producing an unsigned release APK when
+// keys/keystore.properties or the referenced keystore file is missing.
+gradle.taskGraph.whenReady {
+    val buildingRelease = allTasks.any { task ->
+        task.project.path == project.path && (
+            task.name.equals("assembleRelease", ignoreCase = true) ||
+                task.name.equals("bundleRelease", ignoreCase = true) ||
+                task.name.equals("packageRelease", ignoreCase = true) ||
+                task.name.equals("signReleaseBundle", ignoreCase = true)
+            )
+    }
+    if (!buildingRelease) return@whenReady
+    val requiredKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    val missing = requiredKeys.filter { keystoreProps.getProperty(it).isNullOrBlank() }
+    if (!keystorePropsFile.exists() || missing.isNotEmpty()) {
+        throw GradleException(
+            "Release build requires keys/keystore.properties with storeFile, storePassword, keyAlias, and keyPassword.",
+        )
+    }
+    val ksFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+    if (!ksFile.exists()) {
+        throw GradleException("Release keystore file not found: ${ksFile.path}")
+    }
 }
