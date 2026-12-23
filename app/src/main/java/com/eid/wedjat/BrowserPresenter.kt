@@ -111,6 +111,7 @@ class BrowserPresenter(
     private val message = MutableStateFlow<String?>(null)
     private val vaultPrompt = MutableStateFlow(false)
     private val lookalike = MutableStateFlow<com.eid.wedjat.ui.model.LookalikeUi?>(null)
+    private var lookalikeTab: String? = null
     val notificationsAllowed = MutableStateFlow(Notifications.allowed(context))
 
     private data class Chrome(
@@ -510,7 +511,8 @@ class BrowserPresenter(
                 ) != null
             }
         }
-        tabs.onLookalike = { url ->
+        tabs.onLookalike = { tabId, url ->
+            lookalikeTab = tabId
             val found = com.eid.wedjat.library.Typosquat.check(
                 com.eid.wedjat.library.UrlTools.host(url),
             )
@@ -548,6 +550,7 @@ class BrowserPresenter(
         }
         if (found != null) {
             // Do not load it: ask first. The page the user meant is one tap away.
+            lookalikeTab = id
             lookalike.value = com.eid.wedjat.ui.model.LookalikeUi(
                 host = found.host,
                 looksLike = found.looksLike,
@@ -560,13 +563,17 @@ class BrowserPresenter(
 
     override fun continueToLookalike() {
         val pending = lookalike.value ?: return
+        val id = lookalikeTab
         lookalike.value = null
-        val id = activeId ?: return
-        tabs.allowAndNavigate(id, pending.pending)
+        lookalikeTab = null
+        // The page belongs to the tab that tried to open it, not to whichever tab
+        // happens to be in front when the user taps Continue.
+        if (id != null) tabs.allowAndNavigate(id, pending.pending)
     }
 
     override fun cancelLookalike() {
         lookalike.value = null
+        lookalikeTab = null
     }
 
     override fun back() = activeId?.let { tabs.goBack(it) } ?: Unit
@@ -663,6 +670,9 @@ class BrowserPresenter(
     private fun scheduleVaultRelock() {
         vaultLockJob?.cancel()
         if (!vaultLock.available()) return
+        // "Every time" means the next visit asks again; it does not mean the vault
+        // closes a quarter of a second after it opened.
+        if (batch.vaultTimeout.value <= 0L) return
         val since = vaultLock.unlockedAt.value ?: return
         val wait = vaultLock.policy().deadline(since) - System.currentTimeMillis()
         vaultLockJob = scope.launch {

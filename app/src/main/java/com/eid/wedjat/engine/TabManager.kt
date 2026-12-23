@@ -79,10 +79,13 @@ class TabManager(
     var isLookalike: ((String) -> Boolean)? = null
 
     /** Told about a blocked lookalike, so the screen can offer "continue anyway". */
-    var onLookalike: ((String) -> Unit)? = null
+    var onLookalike: ((String, String) -> Unit)? = null
 
-    /** URLs the user chose to open after seeing the warning. */
-    private val approvedUrls = mutableSetOf<String>()
+    /**
+     * URLs each tab may open after the user saw the warning. Per tab, so approving
+     * a page in one tab never opens it in another.
+     */
+    private val approved = mutableMapOf<String, MutableSet<String>>()
 
     /** Told when a page crashed or a tab had to be replaced. */
     var onNotice: ((String) -> Unit)? = null
@@ -330,7 +333,7 @@ class TabManager(
 
     /** Loads a URL the user chose to open after the lookalike warning. */
     fun allowAndNavigate(tabId: String, url: String) {
-        approvedUrls += url
+        approved.getOrPut(tabId) { mutableSetOf() } += url
         navigate(tabId, url)
     }
 
@@ -551,8 +554,8 @@ class TabManager(
                 }
                 // The warning has to cover links and redirects, not only typing.
                 val fake = isLookalike?.invoke(target) == true
-                if (fake && !approvedUrls.remove(target)) {
-                    onLookalike?.invoke(target)
+                if (fake && approved[tabId]?.remove(target) != true) {
+                    onLookalike?.invoke(tabId, target)
                     return GeckoResult.deny()
                 }
                 return NavigationPolicy.decide(request)

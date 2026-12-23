@@ -60,4 +60,18 @@ class TyposquatTest {
         assertNotNull(found)
         assertEquals("amazon.com", found!!.looksLike)
     }
+
+    @Test
+    fun aPunycodeLookalikeIsDecodedBeforeTheCheck() {
+        // xn--80ak6aa92e.com is "аpple.com" with a Cyrillic a.
+        val found = Typosquat.check("xn--80ak6aa92e.com")
+        assertNotNull(found)
+        assertEquals("apple.com", found!!.looksLike)
+    }
+
+    @Test
+    fun aRealPunycodeSiteIsNotAWarning() {
+        // münchen.de has no watched lookalike; decoding it must not invent one.
+        assertNull(Typosquat.check("xn--mnchen-3ya.de"))
+    }
 }

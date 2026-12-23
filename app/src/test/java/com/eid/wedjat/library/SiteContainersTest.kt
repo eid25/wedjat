@@ -70,4 +70,12 @@ class SiteContainersTest {
             SiteContainers.containerFor("bob.github.io", enabled = true),
         )
     }
+
+    @Test
+    fun surgeShSitesAreSeparate() {
+        assertNotEquals(
+            SiteContainers.containerFor("alice.surge.sh", enabled = true),
+            SiteContainers.containerFor("bob.surge.sh", enabled = true),
+        )
+    }
 }

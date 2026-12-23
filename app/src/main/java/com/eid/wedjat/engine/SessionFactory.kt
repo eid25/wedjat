@@ -28,10 +28,15 @@ class SessionFactory(
         return SiteContainers.containerFor(host, enabled = true)
     }
 
-    /** True when going from [fromUrl] to [toUrl] means another site's jar. */
+    /**
+     * True when going from [fromUrl] to [toUrl] means another site's jar.
+     *
+     * A blank [fromUrl] is a new tab: it starts in the shared jar, so the first
+     * site it opens has to move into that site's own jar like any other move.
+     */
     fun crossesContainer(fromUrl: String?, toUrl: String?): Boolean {
         if (!containersEnabled()) return false
-        if (fromUrl.isNullOrBlank() || toUrl.isNullOrBlank()) return false
+        if (toUrl.isNullOrBlank()) return false
         return containerFor(fromUrl) != containerFor(toUrl)
     }
 

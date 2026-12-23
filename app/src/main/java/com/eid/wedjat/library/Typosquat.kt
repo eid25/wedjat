@@ -86,6 +86,60 @@ object Typosquat {
         return best
     }
 
+    /**
+     * Punycode (RFC 3492) for one label. A label that is not `xn--` comes back as
+     * it is; anything undecodable also comes back as it is, never as a guess.
+     */
+    private fun decodeLabel(label: String): String {
+        if (!label.startsWith("xn--")) return label
+        val input = label.removePrefix("xn--")
+        if (input.isEmpty()) return label
+        val output = StringBuilder()
+        val dash = input.lastIndexOf('-')
+        if (dash > 0) output.append(input.substring(0, dash))
+        var n = 128
+        var i = 0
+        var bias = 72
+        var pos = if (dash > 0) dash + 1 else 0
+        fun digitOf(c: Char): Int = when (c) {
+            in '0'..'9' -> c - '0' + 26
+            in 'a'..'z' -> c - 'a'
+            in 'A'..'Z' -> c - 'A'
+            else -> -1
+        }
+        fun adapt(delta0: Int, points: Int, first: Boolean): Int {
+            var delta = if (first) delta0 / 700 else delta0 / 2
+            delta += delta / points
+            var k = 0
+            while (delta > 455) {
+                delta /= 35
+                k += 36
+            }
+            return k + (36 * delta) / (delta + 38)
+        }
+        while (pos < input.length) {
+            val oldi = i
+            var w = 1
+            var k = 36
+            while (true) {
+                if (pos >= input.length) return label
+                val d = digitOf(input[pos])
+                pos++
+                if (d < 0) return label
+                i += d * w
+                if (d < k) break
+                w *= (36 - k)
+                k += 36
+            }
+            k = adapt(i - oldi, output.length + 1, oldi == 0)
+            n += i / (output.length + 1)
+            i %= output.length + 1
+            output.insert(i, n.toChar())
+            i++
+        }
+        return output.toString()
+    }
+
     private fun rank(kind: Lookalike.Kind?): Int = when (kind) {
         Lookalike.Kind.HOMOGLYPH -> 0
         Lookalike.Kind.HYPHENATED -> 1
@@ -102,7 +156,9 @@ object Typosquat {
         val labels = clean.split('.').filter { it.isNotEmpty() }
         if (labels.size < 2) return null
         if (labels.all { label -> label.all { it.isDigit() } }) return null
-        return clean
+        // `xn--80ak6aa92e.com` is `аpple.com` in Cyrillic: decode before comparing,
+        // or every punycode lookalike walks past the warning.
+        return labels.joinToString(".") { decodeLabel(it) }
     }
 
     /** The label the brand lives in, and the public suffix under it. */

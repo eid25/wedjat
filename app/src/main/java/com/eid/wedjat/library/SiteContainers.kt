@@ -44,6 +44,7 @@ object SiteContainers {
         "web.app", "firebaseapp.com", "herokuapp.com", "azurewebsites.net",
         "cloudfront.net", "s3.amazonaws.com", "wordpress.com", "tumblr.com",
         "myshopify.com", "glitch.me", "repl.co", "onrender.com", "fly.dev",
+        "surge.sh", "now.sh", "neocities.org", "bitbucket.io", "gitbook.io",
     )
 
     /**

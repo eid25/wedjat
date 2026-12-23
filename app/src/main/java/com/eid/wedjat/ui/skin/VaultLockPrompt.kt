@@ -149,7 +149,8 @@ private fun askForFingerprint(
                 BiometricManager.Authenticators.BIOMETRIC_STRONG or
                     BiometricManager.Authenticators.DEVICE_CREDENTIAL,
             )
-            .setNegativeButton("إلغاء", executor) { _, _ -> onFail("اتلغى") }
+            // BiometricPrompt refuses a negative button when the device credential
+            // is allowed; cancelling still comes back through onAuthenticationError.
             .build()
         prompt.authenticate(
             CancellationSignal(),
