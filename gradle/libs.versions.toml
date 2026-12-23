@@ -6,6 +6,8 @@ activityCompose = "1.10.1"
 coroutines = "1.10.2"
 # Pinned to the exact GeckoView build (Firefox 162 engine), not "+".
 geckoview = "162.0.20261218144139"
+# On-device translation for the reader; the first use downloads a ~30 MB model.
+mlkitTranslate = "17.0.3"
 
 [libraries]
 geckoview = { module = "org.mozilla.geckoview:geckoview-arm64-v8a", version.ref = "geckoview" }
@@ -15,6 +17,7 @@ compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkitTranslate" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

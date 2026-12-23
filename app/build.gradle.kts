@@ -80,4 +80,5 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.activity.compose)
     implementation(libs.coroutines.android)
+    implementation(libs.mlkit.translate)
 }

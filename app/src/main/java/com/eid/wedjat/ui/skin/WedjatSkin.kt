@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.sp
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.BrowserTab
 import com.eid.wedjat.ui.model.BrowserUiState
+import com.eid.wedjat.ui.model.Screen
+import com.eid.wedjat.ui.text.PrivacyStrings
 import com.eid.wedjat.ui.theme.Almarai
 import com.eid.wedjat.ui.theme.arabicDigits
 import kotlinx.coroutines.delay
@@ -86,9 +88,30 @@ fun WedjatSkin(
     engine: @Composable (Modifier) -> Unit,
 ) {
     val palette = WedjatColors.of(isDark())
-    if (state.screen == com.eid.wedjat.ui.model.Screen.SETTINGS) {
-        SettingsScreen(state = state, actions = actions, palette = palette)
-        return
+    when (state.screen) {
+        Screen.SETTINGS -> {
+            SettingsScreen(state = state, actions = actions, palette = palette)
+            return
+        }
+        Screen.DOWNLOADS -> {
+            DownloadsScreen(state = state.downloads, actions = actions, palette = palette)
+            return
+        }
+        Screen.PRIVACY -> {
+            PrivacyScreen(
+                state = state.privacy,
+                text = PrivacyStrings.of(state.lang),
+                onToggle = { flag, value -> actions.setPrivacyFlag(flag, value) },
+                onAllow = { actions.allowCurrentSite() },
+                onRemoveSite = { host -> actions.removeAllowedSite(host) },
+                onPause = { actions.pauseCurrentSite() },
+                onResume = { actions.resumeCurrentSite() },
+                onReset = { actions.resetPrivacyNumbers() },
+                onBack = { actions.closePrivacy() },
+            )
+            return
+        }
+        Screen.BROWSER -> Unit
     }
     var appeared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { appeared = true }
@@ -115,12 +138,32 @@ fun WedjatSkin(
             engine(Modifier.fillMaxSize())
         }
 
-        Capsule(
-            state = state,
-            actions = actions,
+        PageProgressBar(
+            progress = state.activeTab?.progress ?: 0,
             palette = palette,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.TopCenter),
         )
+
+        if (state.reader.visible) {
+            ReaderScreen(state = state, actions = actions, palette = palette)
+        } else {
+            Capsule(
+                state = state,
+                actions = actions,
+                palette = palette,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
+        if (state.search.findOpen) {
+            Box(Modifier.align(Alignment.TopCenter)) { FindBar(state, actions, palette) }
+        }
+        if (state.search.open) {
+            SearchOverlay(state = state, actions = actions, palette = palette)
+        }
+        if (state.search.imagesOpen) {
+            ImageSearchSheet(state = state, actions = actions, palette = palette)
+        }
     }
 }
 
@@ -251,6 +294,7 @@ private fun Capsule(
                 state = state,
                 actions = actions,
                 palette = palette,
+                lang = state.lang,
                 onDismiss = { sheetOpen = false },
             )
         }
@@ -442,6 +486,41 @@ private fun MenuButton(palette: WedjatColors, actions: BrowserActions) {
                 },
             )
             DropdownMenuItem(
+                text = { Text("القراءة", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openReader()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("بحث سريع", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openSearch()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("بحث في الصفحة", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openFind()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("التنزيلات", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openDownloads()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("الخصوصية والحجب", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openPrivacy()
+                },
+            )
+            DropdownMenuItem(
                 text = { Text("الإعدادات", fontFamily = Almarai) },
                 onClick = {
                     open = false
@@ -492,157 +571,6 @@ private fun AddressField(
             .padding(horizontal = 6.dp),
     )
 }
-
-@Composable
-private fun TabsSheet(
-    state: BrowserUiState,
-    actions: BrowserActions,
-    palette: WedjatColors,
-    onDismiss: () -> Unit,
-) {
-    val scrim by animateFloatAsState(
-        targetValue = 0.32f,
-        animationSpec = tween(durationMillis = 180),
-        label = "scrim",
-    )
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = scrim }
-                .background(Color.Black)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-        )
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .heightIn(max = 460.dp)
-                .shadow(24.dp, RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-                .background(palette.glassStrong)
-                .navigationBarsPadding()
-                .padding(vertical = 14.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "التبويبات",
-                    color = palette.ink,
-                    fontFamily = Almarai,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 20.sp,
-                )
-                Text(
-                    text = state.tabs.size.arabicDigits(),
-                    color = palette.secondary,
-                    fontFamily = Almarai,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                )
-            }
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                state.tabs.forEach { tab ->
-                    SheetRow(
-                        tab = tab,
-                        active = tab.id == state.activeTabId,
-                        palette = palette,
-                        onSelect = {
-                            actions.selectTab(tab.id)
-                            onDismiss()
-                        },
-                        onClose = { actions.closeTab(tab.id) },
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .clickable {
-                            actions.newTab()
-                            onDismiss()
-                        }
-                        .padding(horizontal = 22.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("+", color = palette.lapiz, fontFamily = Almarai, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "تبويب جديد",
-                        color = palette.ink,
-                        fontFamily = Almarai,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SheetRow(
-    tab: BrowserTab,
-    active: Boolean,
-    palette: WedjatColors,
-    onSelect: () -> Unit,
-    onClose: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clickable(onClick = onSelect)
-            .padding(horizontal = 22.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .background(if (active) palette.turquoise else Color.Transparent, CircleShape),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = tab.title.ifBlank { hostOf(tab.url) },
-                color = palette.ink,
-                fontFamily = Almarai,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = if (tab.live) hostOf(tab.url) else "موقوف — هيتحمّل تاني",
-                color = palette.secondary,
-                fontFamily = Almarai,
-                fontWeight = FontWeight.Normal,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clickable(onClick = onClose),
-            contentAlignment = Alignment.Center,
-        ) {
-            CloseGlyph(palette.secondary, 14.dp)
-        }
-    }
-}
-
-/* ------------------------------- glyphs ------------------------------- */
 
 @Composable
 internal fun BackGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 22.dp) {

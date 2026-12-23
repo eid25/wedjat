@@ -1,14 +1,18 @@
 package com.eid.wedjat.engine
 
+import android.content.Context
 import android.util.Log
 import com.eid.wedjat.core.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.ScreenLength
 import org.mozilla.geckoview.WebExtension
 import java.util.concurrent.atomic.AtomicLong
 
@@ -21,8 +25,44 @@ data class Tab(
     val canGoForward: Boolean = false,
     val live: Boolean = true,
     val scrollY: Int = 0,
+    val pinned: Boolean = false,
+    val groupId: String? = null,
 )
 
+data class TabGroup(
+    val id: String,
+    val name: String,
+    val colorIndex: Int = 0,
+)
+
+data class HistoryEntry(
+    val url: String,
+    val title: String,
+    val visitedAt: Long,
+)
+
+/**
+ * Where the tab list, the groups and the history live between two launches.
+ * [None] keeps everything in memory; the app passes a SharedPreferences-backed
+ * implementation (see [PrefsTabPersistence]).
+ */
+interface TabPersistence {
+    fun read(): String?
+    fun write(json: String)
+
+    object None : TabPersistence {
+        override fun read(): String? = null
+        override fun write(json: String) = Unit
+    }
+}
+
+/**
+ * Tabs are cheap and unlimited; GeckoView sessions are not. The tab list can grow
+ * without a cap, but at most [MAX_LIVE_SESSIONS] sessions stay open. The least
+ * recently used background session is closed first and its place (url, title,
+ * scroll offset, group, pin) is kept, so selecting the tab again reloads it where
+ * it was.
+ */
 class TabManager(
     private val sessions: SessionFactory,
     private val storage: org.mozilla.geckoview.StorageController,
@@ -30,11 +70,16 @@ class TabManager(
     private val settings: SettingsStore,
     private val downloads: DownloadManager,
     private val notificationsAllowed: () -> Boolean,
+    private val privacy: PrivacySettings,
+    private val persistence: TabPersistence = TabPersistence.None,
 ) {
 
     private val seq = AtomicLong(1)
     private val live = mutableMapOf<String, GeckoSession>()
+    private val lastUsed = mutableMapOf<String, Long>()
+    private val touch = AtomicLong(1)
     private var ublock: WebExtension? = null
+    private var restored = false
 
     private val _tabs = MutableStateFlow<List<Tab>>(emptyList())
     val tabs: StateFlow<List<Tab>> = _tabs.asStateFlow()
@@ -42,8 +87,19 @@ class TabManager(
     private val _activeId = MutableStateFlow<String?>(null)
     val activeId: StateFlow<String?> = _activeId.asStateFlow()
 
+    private val _groups = MutableStateFlow<List<TabGroup>>(emptyList())
+    val groups: StateFlow<List<TabGroup>> = _groups.asStateFlow()
+
+    private val _history = MutableStateFlow<List<HistoryEntry>>(emptyList())
+    val history: StateFlow<List<HistoryEntry>> = _history.asStateFlow()
+
     private val _lastClosed = MutableStateFlow<Tab?>(null)
     val lastClosed: StateFlow<Tab?> = _lastClosed.asStateFlow()
+
+    private val _closedCount = MutableStateFlow(0)
+    val closedCount: StateFlow<Int> = _closedCount.asStateFlow()
+
+    private val closedStack = ArrayDeque<Tab>()
 
     fun onExtensionReady(extension: WebExtension) {
         ublock = extension
@@ -52,68 +108,186 @@ class TabManager(
 
     fun session(tabId: String): GeckoSession? = live[tabId]
 
-    fun newTab(url: String? = null, relaxed: Boolean = false): String {
-        if (_tabs.value.size >= MAX_TABS) evictOne()
+    /** Pinned tabs first, then the order they were opened in. */
+    private fun sorted(list: List<Tab>): List<Tab> =
+        list.sortedWith(compareByDescending<Tab> { it.pinned }.thenBy { it.id })
+
+    /* ------------------------------- tabs ------------------------------- */
+
+    fun newTab(
+        url: String? = null,
+        relaxed: Boolean = false,
+        background: Boolean = false,
+        groupId: String? = null,
+    ): String {
         val id = "tab-" + seq.getAndIncrement()
-        val session = sessions.create(
-            contextId = id,
-            allowJavascript = !settings.blockScripts.value,
-            trackingProtection = !relaxed,
-        )
-        live[id] = session
-        attach(id, session)
-        _tabs.update { it + Tab(id = id) }
-        select(id)
-        if (!url.isNullOrBlank()) session.loadUri(url)
-        Log.i(TAG, "new tab $id (live=${live.size})")
+        _tabs.update { it + Tab(id = id, url = url.orEmpty(), groupId = groupId) }
+        ensureRoom(keep = if (background) _activeId.value else id)
+        val session = openSession(id, url, relaxed)
+        if (session == null) {
+            _tabs.update { list -> list.map { if (it.id == id) it.copy(live = false) else it } }
+        }
+        if (background) {
+            save()
+        } else {
+            select(id)
+        }
+        Log.i(TAG, "new tab $id background=$background (tabs=${_tabs.value.size} live=${live.size})")
         return id
     }
+
+    /** Opens [url] in a new tab without leaving the current one (link long-press, menus). */
+    fun openInBackground(url: String): String = newTab(url = url, background = true)
 
     fun select(tabId: String) {
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
         _activeId.value = tabId
+        lastUsed[tabId] = touch.getAndIncrement()
         if (tabId !in live) {
-            val session = sessions.create(
-                contextId = tabId,
-                allowJavascript = !settings.blockScripts.value,
-            )
-            live[tabId] = session
-            attach(tabId, session)
-            _tabs.update { list -> list.map { if (it.id == tabId) it.copy(live = true) else it } }
-            if (tab.url.isNotBlank()) session.loadUri(tab.url)
+            val session = openSession(tabId, tab.url.ifBlank { null }, relaxed = false)
+            if (session != null) {
+                restoreScroll(tabId, tab.scrollY)
+                _tabs.update { list -> list.map { if (it.id == tabId) it.copy(live = true) else it } }
+            }
         }
         live.forEach { (id, session) -> session.setActive(id == tabId) }
         live[tabId]?.setFocused(true)
+        ensureRoom(keep = tabId)
+        save()
     }
 
     fun close(tabId: String) {
-        _tabs.value.firstOrNull { it.id == tabId }?.let { _lastClosed.value = it }
-        live.remove(tabId)?.let {
-            it.setActive(false)
-            it.close()
-        }
-        if (settings.clearOnClose.value) {
-            runCatching { storage.clearDataForSessionContext(tabId) }
-        }
-        counter.forget(tabId)
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        rememberClosed(tab)
+        dropSession(tabId)
         _tabs.update { list -> list.filterNot { it.id == tabId } }
         if (_activeId.value == tabId) {
-            _activeId.value = _tabs.value.lastOrNull()?.id
+            val next = sorted(_tabs.value).firstOrNull { !it.pinned } ?: sorted(_tabs.value).firstOrNull()
+            if (next != null) {
+                select(next.id)
+            } else {
+                _activeId.value = null
+            }
+        }
+        save()
+    }
+
+    fun closeGroup(groupId: String) {
+        _tabs.value.filter { it.groupId == groupId }.forEach { rememberClosed(it) }
+        _tabs.value.filter { it.groupId == groupId }.forEach { dropSession(it.id) }
+        _tabs.update { list -> list.filterNot { it.groupId == groupId } }
+        _groups.update { list -> list.filterNot { it.id == groupId } }
+        if (_tabs.value.none { it.id == _activeId.value }) {
+            _activeId.value = sorted(_tabs.value).firstOrNull()?.id
             _activeId.value?.let { select(it) }
         }
+        save()
     }
+
+    /** Reopens the last closed tab (or group of them) with url, scroll, group and pin. */
+    fun reopenClosed() {
+        val tab = closedStack.removeLastOrNull() ?: return
+        _closedCount.value = closedStack.size
+        _lastClosed.value = closedStack.lastOrNull()
+        val group = tab.groupId?.takeIf { id -> _groups.value.any { it.id == id } }
+        val id = newTab(url = tab.url.ifBlank { null }, groupId = group)
+        _tabs.update { list ->
+            list.map {
+                if (it.id == id) it.copy(title = tab.title, scrollY = tab.scrollY, pinned = tab.pinned) else it
+            }
+        }
+        restoreScroll(id, tab.scrollY)
+        save()
+    }
+
+    fun togglePin(tabId: String) {
+        var pinned = false
+        _tabs.update { list ->
+            list.map {
+                if (it.id == tabId) it.copy(pinned = !it.pinned).also { t -> pinned = t.pinned } else it
+            }
+        }
+        _tabs.update { sorted(it) }
+        save()
+        Log.i(TAG, "tab $tabId pinned=$pinned")
+    }
+
+    fun isPinned(tabId: String): Boolean = _tabs.value.firstOrNull { it.id == tabId }?.pinned == true
+
+    /* ------------------------------ groups ------------------------------ */
+
+    fun createGroup(name: String): String {
+        val id = "group-" + seq.getAndIncrement()
+        _groups.update { it + TabGroup(id = id, name = name.ifBlank { "مجموعة" }, colorIndex = it.size % GROUP_COLORS) }
+        save()
+        return id
+    }
+
+    fun renameGroup(groupId: String, name: String) {
+        _groups.update { list -> list.map { if (it.id == groupId) it.copy(name = name) else it } }
+        save()
+    }
+
+    fun assignGroup(tabId: String, groupId: String?) {
+        _tabs.update { list ->
+            list.map { if (it.id == tabId) it.copy(groupId = groupId) else it }
+        }
+        save()
+    }
+
+    /** Creates a group from the current tab and everything else that is open. */
+    fun groupAllOpenTabs(name: String): String {
+        val id = createGroup(name)
+        _tabs.update { list -> list.map { it.copy(groupId = id) } }
+        save()
+        return id
+    }
+
+    fun tabsInGroup(groupId: String): List<Tab> = _tabs.value.filter { it.groupId == groupId }
+
+    /* ------------------------------ history ------------------------------ */
+
+    fun recordHistory(url: String, title: String) {
+        if (url.isBlank() || url == "about:blank" || url.startsWith("moz-extension")) return
+        val entry = HistoryEntry(url = url, title = title, visitedAt = System.currentTimeMillis())
+        _history.update { list ->
+            val withoutSame = list.filterNot { it.url == url }
+            (listOf(entry) + withoutSame).take(MAX_HISTORY)
+        }
+        save()
+    }
+
+    fun searchHistory(query: String): List<HistoryEntry> {
+        val needle = query.trim().lowercase()
+        if (needle.isEmpty()) return _history.value
+        return _history.value.filter {
+            it.url.lowercase().contains(needle) || it.title.lowercase().contains(needle)
+        }
+    }
+
+    fun clearHistory() {
+        _history.value = emptyList()
+        save()
+    }
+
+    /* ------------------------------- links ------------------------------- */
+
+    /** Every open http(s) link, in tab order (used by "copy all links"). */
+    fun openUrls(): List<String> =
+        sorted(_tabs.value).map { it.url }.filter { it.startsWith("http") }.distinct()
+
+    fun groupUrls(groupId: String): List<String> =
+        tabsInGroup(groupId).map { it.url }.filter { it.startsWith("http") }.distinct()
+
+    fun groupName(groupId: String): String =
+        _groups.value.firstOrNull { it.id == groupId }?.name.orEmpty()
+
+    /* ---------------------------- navigation ---------------------------- */
 
     fun navigate(tabId: String, input: String) {
         val url = normalize(input)
         live[tabId]?.loadUri(url)
         update(tabId) { it.copy(url = url) }
-    }
-
-    /** Reopens the last closed tab with its URL. */
-    fun reopenClosed() {
-        val tab = _lastClosed.value ?: return
-        _lastClosed.value = null
-        newTab(tab.url.ifBlank { null })
     }
 
     /** Opens the current site again with tracking protection off for this tab only. */
@@ -126,29 +300,175 @@ class TabManager(
     fun goForward(tabId: String) = live[tabId]?.goForward() ?: Unit
     fun reload(tabId: String) = live[tabId]?.reload() ?: Unit
 
+    /* ------------------------------ memory ------------------------------ */
+
+    /** onTrimMemory: every background session goes, the active one stays. */
     fun trimBackgroundSessions() {
         val active = _activeId.value
         val victims = live.keys.filter { it != active }
         if (victims.isEmpty()) return
-        victims.forEach { id ->
-            live.remove(id)?.let {
-                it.setActive(false)
-                it.close()
-            }
-            counter.forget(id)
-        }
+        victims.forEach { dropSession(it) }
         _tabs.update { list -> list.map { if (it.id in victims) it.copy(live = false) else it } }
+        save()
+        Log.i(TAG, "trim: closed ${victims.size} background sessions (live=${live.size})")
     }
 
-    private fun evictOne() {
-        val active = _activeId.value
-        val victim = _tabs.value.lastOrNull { it.id != active && it.live } ?: return
-        live.remove(victim.id)?.let {
+    /** Keeps at most [MAX_LIVE_SESSIONS] sessions open, never closing [keep]. */
+    private fun ensureRoom(keep: String?) {
+        while (live.size >= MAX_LIVE_SESSIONS) {
+            val victim = live.keys
+                .filter { it != keep }
+                .minByOrNull { lastUsed[it] ?: 0L } ?: return
+            dropSession(victim)
+            _tabs.update { list -> list.map { if (it.id == victim) it.copy(live = false) else it } }
+            Log.i(TAG, "evicted $victim (live=${live.size})")
+        }
+    }
+
+    /* ---------------------------- persistence ---------------------------- */
+
+    /**
+     * Rebuilds the tab list, the groups and the history from the last session.
+     * Sessions are opened lazily, so a restored tab costs nothing until it is selected.
+     * Returns false when there was nothing to restore.
+     */
+    fun restore(): Boolean {
+        if (restored) return _tabs.value.isNotEmpty()
+        restored = true
+        val raw = persistence.read() ?: return false
+        return runCatching {
+            val root = JSONObject(raw)
+            val groupsJson = root.optJSONArray("groups") ?: JSONArray()
+            val groups = (0 until groupsJson.length()).mapNotNull { i ->
+                val g = groupsJson.optJSONObject(i) ?: return@mapNotNull null
+                TabGroup(
+                    id = g.optString("id"),
+                    name = g.optString("name"),
+                    colorIndex = g.optInt("color", 0),
+                )
+            }.filter { it.id.isNotBlank() }
+            val tabsJson = root.optJSONArray("tabs") ?: JSONArray()
+            val tabs = (0 until tabsJson.length()).mapNotNull { i ->
+                val t = tabsJson.optJSONObject(i) ?: return@mapNotNull null
+                val id = t.optString("id")
+                if (id.isBlank()) return@mapNotNull null
+                Tab(
+                    id = id,
+                    url = t.optString("url"),
+                    title = t.optString("title"),
+                    scrollY = t.optInt("scroll", 0),
+                    pinned = t.optBoolean("pinned", false),
+                    groupId = t.optString("group").takeIf { it.isNotBlank() && groups.any { g -> g.id == it } },
+                    live = false,
+                )
+            }
+            val historyJson = root.optJSONArray("history") ?: JSONArray()
+            val history = (0 until historyJson.length()).mapNotNull { i ->
+                val h = historyJson.optJSONObject(i) ?: return@mapNotNull null
+                HistoryEntry(
+                    url = h.optString("url"),
+                    title = h.optString("title"),
+                    visitedAt = h.optLong("at", 0L),
+                )
+            }
+            if (tabs.isEmpty()) return false
+            _groups.value = groups
+            _tabs.value = sorted(tabs)
+            _history.value = history
+            val maxSeq = tabs.mapNotNull { it.id.removePrefix("tab-").toLongOrNull() }.maxOrNull() ?: 0L
+            val maxGroupSeq = groups.mapNotNull { it.id.removePrefix("group-").toLongOrNull() }.maxOrNull() ?: 0L
+            seq.set(maxOf(maxSeq, maxGroupSeq, 1L) + 1)
+            val wanted = root.optString("active").takeIf { id -> tabs.any { it.id == id } }
+                ?: sorted(tabs).firstOrNull()?.id
+            wanted?.let { select(it) }
+            Log.i(TAG, "restored ${tabs.size} tabs, ${groups.size} groups, ${history.size} history entries")
+            true
+        }.getOrElse {
+            Log.e(TAG, "restore failed", it)
+            false
+        }
+    }
+
+    fun save() {
+        if (!restored && _tabs.value.isEmpty()) return
+        runCatching {
+            val root = JSONObject()
+            root.put("active", _activeId.value.orEmpty())
+            root.put("tabs", JSONArray().apply {
+                sorted(_tabs.value).forEach { tab ->
+                    put(JSONObject().apply {
+                        put("id", tab.id)
+                        put("url", tab.url)
+                        put("title", tab.title)
+                        put("scroll", tab.scrollY)
+                        put("pinned", tab.pinned)
+                        put("group", tab.groupId.orEmpty())
+                    })
+                }
+            })
+            root.put("groups", JSONArray().apply {
+                _groups.value.forEach { g ->
+                    put(JSONObject().apply {
+                        put("id", g.id)
+                        put("name", g.name)
+                        put("color", g.colorIndex)
+                    })
+                }
+            })
+            root.put("history", JSONArray().apply {
+                _history.value.forEach { h ->
+                    put(JSONObject().apply {
+                        put("url", h.url)
+                        put("title", h.title)
+                        put("at", h.visitedAt)
+                    })
+                }
+            })
+            persistence.write(root.toString())
+        }.onFailure { Log.e(TAG, "save failed", it) }
+    }
+
+    /* ------------------------------ internals ------------------------------ */
+
+    private fun openSession(tabId: String, url: String?, relaxed: Boolean): GeckoSession? {
+        return runCatching {
+            val session = sessions.create(
+                contextId = tabId,
+                allowJavascript = !settings.blockScripts.value,
+                trackingProtection = !relaxed,
+            )
+            live[tabId] = session
+            lastUsed[tabId] = touch.getAndIncrement()
+            attach(tabId, session)
+            if (!url.isNullOrBlank()) session.loadUri(url)
+            session
+        }.onFailure { Log.e(TAG, "could not open session for $tabId", it) }.getOrNull()
+    }
+
+    private fun dropSession(tabId: String) {
+        live.remove(tabId)?.let {
             it.setActive(false)
             it.close()
         }
-        counter.forget(victim.id)
-        _tabs.update { list -> list.map { if (it.id == victim.id) it.copy(live = false) else it } }
+        if (settings.clearOnClose.value) {
+            runCatching { storage.clearDataForSessionContext(tabId) }
+        }
+        counter.forget(tabId)
+    }
+
+    private fun rememberClosed(tab: Tab) {
+        closedStack.addLast(tab)
+        while (closedStack.size > MAX_CLOSED) closedStack.removeFirst()
+        _lastClosed.value = tab
+        _closedCount.value = closedStack.size
+    }
+
+    private fun restoreScroll(tabId: String, scrollY: Int) {
+        if (scrollY <= 0) return
+        runCatching {
+            live[tabId]?.panZoomController
+                ?.scrollTo(ScreenLength.zero(), ScreenLength.fromPixels(scrollY.toDouble()))
+        }
     }
 
     private fun attach(tabId: String, session: GeckoSession) {
@@ -156,7 +476,7 @@ class TabManager(
             override fun onLoadRequest(
                 session: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest,
-            ): GeckoResult<AllowOrDeny> = NavigationPolicy.decide(request.uri, request.hasUserGesture)
+            ): GeckoResult<AllowOrDeny> = NavigationPolicy.decide(request)
 
             override fun onLocationChange(
                 session: GeckoSession,
@@ -165,6 +485,11 @@ class TabManager(
                 hasUserGesture: Boolean,
             ) {
                 update(tabId) { it.copy(url = url.orEmpty()) }
+                if (tabId == _activeId.value) {
+                    val tab = _tabs.value.firstOrNull { it.id == tabId }
+                    if (tab != null) recordHistory(url.orEmpty(), tab.title)
+                }
+                save()
             }
 
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
@@ -188,10 +513,13 @@ class TabManager(
             }
 
             override fun onProgressChange(session: GeckoSession, progress: Int) {
-                update(tabId) { it.copy(progress = progress) }
+                update(tabId) { it.copy(progress = progress.coerceIn(0, 100)) }
             }
 
-            override fun onPageStop(session: GeckoSession, success: Boolean) = Unit
+            override fun onPageStop(session: GeckoSession, success: Boolean) {
+                update(tabId) { it.copy(progress = 100) }
+                _tabs.value.firstOrNull { it.id == tabId }?.let { restoreScroll(tabId, it.scrollY) }
+            }
         }
 
         session.scrollDelegate = object : GeckoSession.ScrollDelegate {
@@ -203,14 +531,34 @@ class TabManager(
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 update(tabId) { it.copy(title = title.orEmpty()) }
+                if (tabId == _activeId.value) {
+                    val tab = _tabs.value.firstOrNull { it.id == tabId }
+                    if (tab != null) recordHistory(tab.url, title.orEmpty())
+                }
+                save()
             }
 
             override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {
                 downloads.handle(response.uri.orEmpty(), response)
             }
 
+            /** Long-press on a link: offer it in a background tab instead of losing the page. */
+            override fun onContextMenu(
+                session: GeckoSession,
+                screenX: Int,
+                screenY: Int,
+                element: GeckoSession.ContentDelegate.ContextElement,
+            ) {
+                val link = element.linkUri
+                if (!link.isNullOrBlank() && (link.startsWith("http://") || link.startsWith("https://"))) {
+                    openInBackground(link)
+                }
+            }
+
             override fun onCrash(session: GeckoSession) {
                 update(tabId) { it.copy(live = false) }
+                live.remove(tabId)
+                counter.forget(tabId)
             }
         }
 
@@ -223,7 +571,9 @@ class TabManager(
                 val deny = GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
                 return when (perm.permission) {
                     GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION ->
-                        GeckoResult.fromValue(if (notificationsAllowed()) allow else deny)
+                        GeckoResult.fromValue(
+                            if (!privacy.denySiteNotifications.value && notificationsAllowed()) allow else deny,
+                        )
 
                     GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE,
                     GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE,
@@ -254,6 +604,31 @@ class TabManager(
 
     companion object {
         private const val TAG = "Wedjat"
-        const val MAX_TABS = 20
+
+        /** Sessions kept open at once. The tab list itself has no cap. */
+        const val MAX_LIVE_SESSIONS = 4
+        const val MAX_CLOSED = 25
+        const val MAX_HISTORY = 500
+        private const val GROUP_COLORS = 6
+    }
+}
+
+/**
+ * SharedPreferences-backed [TabPersistence]: one JSON blob for the tab list,
+ * the groups and the history. Small enough that a synchronous write is fine.
+ */
+class PrefsTabPersistence(context: Context) : TabPersistence {
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences("wedjat_tabs", Context.MODE_PRIVATE)
+
+    override fun read(): String? = prefs.getString(KEY, null)
+
+    override fun write(json: String) {
+        prefs.edit().putString(KEY, json).apply()
+    }
+
+    private companion object {
+        const val KEY = "session"
     }
 }

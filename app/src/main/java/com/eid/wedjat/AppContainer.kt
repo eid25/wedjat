@@ -2,12 +2,21 @@ package com.eid.wedjat
 
 import android.content.Context
 import android.util.Log
+import com.eid.wedjat.core.LanguageStore
 import com.eid.wedjat.core.SettingsStore
+import com.eid.wedjat.core.UiLang
 import com.eid.wedjat.engine.AdBlockCounter
+import com.eid.wedjat.engine.CompanionBridge
 import com.eid.wedjat.engine.DownloadManager
 import com.eid.wedjat.engine.EngineProvider
+import com.eid.wedjat.engine.EngineStore
 import com.eid.wedjat.engine.ExtensionManager
 import com.eid.wedjat.engine.Notifications
+import com.eid.wedjat.engine.PrefsTabPersistence
+import com.eid.wedjat.engine.PrivacySettings
+import com.eid.wedjat.engine.ReaderController
+import com.eid.wedjat.engine.ReadingLibrary
+import com.eid.wedjat.engine.SearchController
 import com.eid.wedjat.engine.SessionFactory
 import com.eid.wedjat.engine.TabManager
 import kotlinx.coroutines.CoroutineScope
@@ -32,14 +41,25 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    init {
+        // Before anything reads the language: the saved choice, or the phone's.
+        UiLang.init(appContext)
+    }
+
     private val _boot = MutableStateFlow<Boot>(Boot.Starting)
     val boot: StateFlow<Boot> = _boot.asStateFlow()
 
     val settings = SettingsStore(appContext)
+    val language = LanguageStore()
     val engine = EngineProvider(appContext) { settings.forceDark.value }
     val counter = AdBlockCounter(appContext)
-    private val downloads = DownloadManager(appContext, scope)
+    val privacy = PrivacySettings.get(appContext)
     val extensions = ExtensionManager(appContext, engine, settings)
+
+    /** The native side of the page-tools extension; needs the tab list to route ports. */
+    val companion: CompanionBridge = CompanionBridge(engine) { tabs }
+
+    private val downloads = DownloadManager(appContext, scope, companion)
     val tabs = TabManager(
         sessions = SessionFactory(engine),
         storage = engine.runtime.storageController,
@@ -47,7 +67,17 @@ class AppContainer(context: Context) {
         settings = settings,
         downloads = downloads,
         notificationsAllowed = { Notifications.allowed(appContext) },
+        privacy = privacy,
+        persistence = PrefsTabPersistence(appContext),
     )
+
+    private val library = ReadingLibrary(appContext)
+    private val engines = EngineStore(appContext)
+    private val reader = ReaderController(appContext, tabs, companion, library, scope)
+    private val search = SearchController(tabs, library, engines, companion, scope) { url ->
+        tabs.activeId.value?.let { tabs.navigate(it, url) }
+    }
+
     val presenter = BrowserPresenter(
         context = appContext,
         tabs = tabs,
@@ -55,16 +85,32 @@ class AppContainer(context: Context) {
         boot = boot,
         settings = settings,
         extensions = extensions,
+        downloads = downloads,
+        privacy = privacy,
+        reader = reader,
+        search = search,
+        library = library,
+        engines = engines,
+        language = language,
         scope = scope,
     )
 
     private var started = false
     private val notificationIds = AtomicInteger(2000)
 
+    init {
+        // A PDF that should be read rather than saved opens as a tab instead.
+        downloads.onOpenInBrowser = { url -> tabs.newTab(url) }
+        downloads.lang = language.lang.value
+        scope.launch {
+            language.lang.collect { lang -> downloads.lang = lang }
+        }
+    }
+
     fun start() {
         if (started) return
         started = true
-        Notifications.ensureChannels(appContext)
+        Notifications.ensureChannels(appContext, language.lang.value)
         engine.runtime.setWebNotificationDelegate(object : WebNotificationDelegate {
             override fun onShowNotification(notification: WebNotification) {
                 notification.show()
@@ -73,11 +119,16 @@ class AppContainer(context: Context) {
                     notificationIds.incrementAndGet(),
                     notification.title.orEmpty(),
                     notification.text.orEmpty(),
+                    language.lang.value,
                 )
             }
         })
         extensions.installPromptDelegate()
         scope.launch {
+            // The page-tools extension first: the reader, the search overlay and the
+            // download page tools all talk to the page through it.
+            runCatching { companion.install() }
+                .onFailure { Log.w(WedjatApp.TAG, "pages extension unavailable", it) }
             try {
                 Log.i(WedjatApp.TAG, "installing built-in extensions")
                 val ublock = extensions.installBuiltInUblock()
@@ -87,7 +138,7 @@ class AppContainer(context: Context) {
                 tabs.onExtensionReady(ublock)
                 _boot.value = Boot.Ready(ublock.metaData.version)
                 Log.i(WedjatApp.TAG, "uBlock Origin ready: ${ublock.metaData.version}")
-                tabs.newTab(HOME_URL)
+                if (!tabs.restore()) tabs.newTab(HOME_URL)
             } catch (t: Throwable) {
                 Log.e(WedjatApp.TAG, "boot failed", t)
                 _boot.value = Boot.Failed(t.message ?: t::class.java.simpleName)

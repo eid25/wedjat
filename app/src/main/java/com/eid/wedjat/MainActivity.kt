@@ -1,8 +1,11 @@
 package com.eid.wedjat
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ComponentCallbacks2
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import com.eid.wedjat.core.UiLang
 import com.eid.wedjat.engine.EngineSurface
 import com.eid.wedjat.ui.BrowserHost
 import com.eid.wedjat.ui.theme.WedjatTheme
@@ -28,16 +32,45 @@ class MainActivity : ComponentActivity() {
             uri?.let { (application as WedjatApp).container.presenter.installExtensionFromFile(it.toString()) }
         }
 
+    /**
+     * Voice search runs in the phone's own recogniser, which holds the microphone
+     * permission, so this app never asks for it.
+     */
+    private val voiceSearch =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            (application as WedjatApp).container.presenter.onVoiceResult(
+                result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull(),
+            )
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as WedjatApp).container
-        container.presenter.onRequestNotifications = { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        container.presenter.onRequestNotifications = {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         container.presenter.onPickExtensionFile = { pickXpi.launch(arrayOf("*/*")) }
+        container.presenter.onRequestVoice = {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE,
+                    if (container.language.lang.value == UiLang.AR) "ar-EG" else "en-US",
+                )
+            }
+            try {
+                voiceSearch.launch(intent)
+            } catch (missing: ActivityNotFoundException) {
+                container.presenter.onVoiceUnavailable()
+            }
+        }
         container.start()
         setContent {
             val state by container.presenter.state.collectAsState()
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            // The interface follows the chosen language: Arabic right to left, English left to right.
+            val direction = if (state.lang == UiLang.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 WedjatTheme {
                     BrowserHost(
                         state = state,

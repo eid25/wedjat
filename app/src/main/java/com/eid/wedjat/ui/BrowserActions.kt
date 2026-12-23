@@ -1,6 +1,9 @@
 package com.eid.wedjat.ui
 
-interface BrowserActions {
+import com.eid.wedjat.core.UiLang
+import com.eid.wedjat.ui.model.PrivacyFlag
+
+interface BrowserActions : DownloadsActions, ReaderActions, SearchActions {
     fun navigate(input: String)
     fun back()
     fun forward()
@@ -11,6 +14,11 @@ interface BrowserActions {
 
     fun openSettings()
     fun closeSettings()
+    fun openDownloads()
+    fun openPrivacy()
+    fun closePrivacy()
+    fun setLanguage(lang: UiLang)
+
     fun setSearchEngine(id: String)
     fun setBlocking(enabled: Boolean)
     fun setExtensionEnabled(id: String, enabled: Boolean)
@@ -26,4 +34,21 @@ interface BrowserActions {
     fun setForceDark(value: Boolean)
     fun reopenClosedTab()
     fun relaxCurrentSite()
+
+    fun pinTab(tabId: String)
+    fun assignGroup(tabId: String, groupId: String?)
+    fun createGroup(name: String)
+    fun renameGroup(groupId: String, name: String)
+    fun closeGroup(groupId: String)
+    fun copyOpenLinks()
+    fun shareGroup(groupId: String)
+    fun openUrlInNewTab(url: String)
+    fun clearHistory()
+
+    fun setPrivacyFlag(flag: PrivacyFlag, value: Boolean)
+    fun allowCurrentSite()
+    fun removeAllowedSite(host: String)
+    fun pauseCurrentSite()
+    fun resumeCurrentSite()
+    fun resetPrivacyNumbers()
 }

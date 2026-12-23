@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eid.wedjat.core.SearchEngine
+import com.eid.wedjat.core.UiLang
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.BrowserUiState
 import com.eid.wedjat.ui.model.ExtensionUi
@@ -94,6 +95,49 @@ internal fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
         ) {
+            SectionLabel("اللغة / Language", palette)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LanguageChip("عربي", state.lang == UiLang.AR, palette) {
+                    actions.setLanguage(UiLang.AR)
+                }
+                LanguageChip("English", state.lang == UiLang.EN, palette) {
+                    actions.setLanguage(UiLang.EN)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            SectionLabel("الخصوصية والحجب", palette)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { actions.openPrivacy() }
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "الخصوصية والحجب",
+                        color = palette.ink,
+                        fontFamily = Almarai,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    )
+                    Text(
+                        text = "قائمة بيضاء، إيقاف مؤقت، تقرير أسبوعي",
+                        color = palette.secondary,
+                        fontFamily = Almarai,
+                        fontSize = 11.sp,
+                    )
+                }
+                Text(
+                    text = "‹",
+                    color = palette.lapiz,
+                    fontFamily = Almarai,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 20.sp,
+                )
+            }
+
             SectionLabel("البحث", palette)
             EnginePicker(state, actions, palette)
 
@@ -449,5 +493,29 @@ private fun InstallExtensionRow(busy: Boolean, actions: BrowserActions, palette:
                 fontSize = 12.sp,
             )
         }
+    }
+}
+
+@Composable
+private fun LanguageChip(
+    label: String,
+    selected: Boolean,
+    palette: WedjatColors,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) palette.lapiz else palette.fill)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+    ) {
+        Text(
+            text = label,
+            color = if (selected) palette.ground else palette.ink,
+            fontFamily = Almarai,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+        )
     }
 }

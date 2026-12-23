@@ -1,6 +1,11 @@
 package com.eid.wedjat.ui.model
 
 import com.eid.wedjat.core.SearchEngine
+import com.eid.wedjat.core.UiLang
+import com.eid.wedjat.engine.ReaderUi
+import com.eid.wedjat.engine.SavedPage
+import com.eid.wedjat.engine.SavedQuote
+import com.eid.wedjat.engine.SearchUi
 
 data class BrowserTab(
     val id: String,
@@ -11,6 +16,20 @@ data class BrowserTab(
     val canGoForward: Boolean,
     val live: Boolean,
     val scrollY: Int = 0,
+    val pinned: Boolean = false,
+    val groupId: String? = null,
+)
+
+data class TabGroupUi(
+    val id: String,
+    val name: String,
+    val colorIndex: Int = 0,
+)
+
+data class HistoryUi(
+    val url: String,
+    val title: String,
+    val visitedAt: Long,
 )
 
 data class ExtensionUi(
@@ -23,7 +42,7 @@ data class ExtensionUi(
 
 enum class EngineStatus { STARTING, READY, FAILED }
 
-enum class Screen { BROWSER, SETTINGS }
+enum class Screen { BROWSER, SETTINGS, DOWNLOADS, PRIVACY }
 
 data class BrowserUiState(
     val status: EngineStatus = EngineStatus.STARTING,
@@ -42,6 +61,16 @@ data class BrowserUiState(
     val forceDark: Boolean = false,
     val busy: Boolean = false,
     val message: String? = null,
+    val groups: List<TabGroupUi> = emptyList(),
+    val history: List<HistoryUi> = emptyList(),
+    val closedCount: Int = 0,
+    val downloads: DownloadUiState = DownloadUiState(),
+    val privacy: PrivacyUi = PrivacyUi(),
+    val reader: ReaderUi = ReaderUi(),
+    val search: SearchUi = SearchUi(),
+    val readingList: List<SavedPage> = emptyList(),
+    val quotes: List<SavedQuote> = emptyList(),
+    val lang: UiLang = UiLang.AR,
 ) {
     val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeTabId }
     val canGoBack: Boolean get() = activeTab?.canGoBack == true
