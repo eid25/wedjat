@@ -86,6 +86,10 @@ fun WedjatSkin(
     engine: @Composable (Modifier) -> Unit,
 ) {
     val palette = WedjatColors.of(isDark())
+    if (state.screen == com.eid.wedjat.ui.model.Screen.SETTINGS) {
+        SettingsScreen(state = state, actions = actions, palette = palette)
+        return
+    }
     var appeared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { appeared = true }
     val pageAlpha by animateFloatAsState(
@@ -227,7 +231,11 @@ private fun Capsule(
                     modifier = Modifier.weight(1f),
                     onClick = { mode = Mode.EDITING },
                 )
-                CounterChip(state.blockedInActiveTab, palette)
+                CounterChip(
+                    blocked = state.blockedInActiveTab,
+                    palette = palette,
+                    onClick = { actions.setBlocking(!state.blockingEnabled) },
+                )
                 TabsChip(
                     count = state.tabs.size,
                     palette = palette,
@@ -299,7 +307,7 @@ private fun DomainBlock(
 }
 
 @Composable
-private fun CounterChip(blocked: Int, palette: WedjatColors) {
+private fun CounterChip(blocked: Int, palette: WedjatColors, onClick: () -> Unit) {
     val bump = remember { Animatable(1f) }
     var previous by remember { mutableIntStateOf(blocked) }
     LaunchedEffect(blocked) {
@@ -314,6 +322,7 @@ private fun CounterChip(blocked: Int, palette: WedjatColors) {
             .height(Metrics.ChipHeight)
             .clip(RoundedCornerShape(Metrics.ChipRadius))
             .background(palette.fill)
+            .clickable(onClick = onClick)
             .padding(horizontal = Metrics.CounterPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -416,6 +425,27 @@ private fun MenuButton(palette: WedjatColors, actions: BrowserActions) {
                 onClick = {
                     open = false
                     actions.reload()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("إعادة فتح آخر تبويب", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.reopenClosedTab()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("إيقاف الحجب لهذا الموقع", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.relaxCurrentSite()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("الإعدادات", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openSettings()
                 },
             )
             DropdownMenuItem(
@@ -615,7 +645,7 @@ private fun SheetRow(
 /* ------------------------------- glyphs ------------------------------- */
 
 @Composable
-private fun BackGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 22.dp) {
+internal fun BackGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 22.dp) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
@@ -629,7 +659,7 @@ private fun BackGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 22.dp) {
 }
 
 @Composable
-private fun CloseGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 16.dp) {
+internal fun CloseGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 16.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
@@ -676,10 +706,10 @@ private fun TabsGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 15.dp) {
 
 /* ------------------------------- helpers ------------------------------- */
 
-private fun hostOf(url: String): String =
+internal fun hostOf(url: String): String =
     url.substringAfter("://").substringBefore('/').ifBlank { url }
 
-private data class WedjatColors(
+internal data class WedjatColors(
     val ground: Color,
     val ink: Color,
     val secondary: Color,

@@ -1,6 +1,7 @@
 package com.eid.wedjat.engine
 
 import android.util.Log
+import com.eid.wedjat.core.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,19 +19,17 @@ data class Tab(
     val progress: Int = 0,
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
-    val blocked: Int = 0,
-    /** false when the GeckoSession was released to free memory; url/title survive. */
     val live: Boolean = true,
     val scrollY: Int = 0,
 )
 
-/**
- * Sessions are owned here (application scope), not by the Activity, so a tab
- * keeps running when the UI is recreated.
- */
 class TabManager(
     private val sessions: SessionFactory,
+    private val storage: org.mozilla.geckoview.StorageController,
     private val counter: AdBlockCounter,
+    private val settings: SettingsStore,
+    private val downloads: DownloadManager,
+    private val notificationsAllowed: () -> Boolean,
 ) {
 
     private val seq = AtomicLong(1)
@@ -43,6 +42,9 @@ class TabManager(
     private val _activeId = MutableStateFlow<String?>(null)
     val activeId: StateFlow<String?> = _activeId.asStateFlow()
 
+    private val _lastClosed = MutableStateFlow<Tab?>(null)
+    val lastClosed: StateFlow<Tab?> = _lastClosed.asStateFlow()
+
     fun onExtensionReady(extension: WebExtension) {
         ublock = extension
         live.forEach { (id, session) -> counter.attach(id, session, extension) }
@@ -50,10 +52,14 @@ class TabManager(
 
     fun session(tabId: String): GeckoSession? = live[tabId]
 
-    fun newTab(url: String? = null): String {
+    fun newTab(url: String? = null, relaxed: Boolean = false): String {
         if (_tabs.value.size >= MAX_TABS) evictOne()
         val id = "tab-" + seq.getAndIncrement()
-        val session = sessions.create()
+        val session = sessions.create(
+            contextId = id,
+            allowJavascript = !settings.blockScripts.value,
+            trackingProtection = !relaxed,
+        )
         live[id] = session
         attach(id, session)
         _tabs.update { it + Tab(id = id) }
@@ -67,21 +73,27 @@ class TabManager(
         val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
         _activeId.value = tabId
         if (tabId !in live) {
-            val session = sessions.create()
+            val session = sessions.create(
+                contextId = tabId,
+                allowJavascript = !settings.blockScripts.value,
+            )
             live[tabId] = session
             attach(tabId, session)
             _tabs.update { list -> list.map { if (it.id == tabId) it.copy(live = true) else it } }
             if (tab.url.isNotBlank()) session.loadUri(tab.url)
-            Log.i(TAG, "tab $tabId revived (live=${live.size})")
         }
         live.forEach { (id, session) -> session.setActive(id == tabId) }
         live[tabId]?.setFocused(true)
     }
 
     fun close(tabId: String) {
+        _tabs.value.firstOrNull { it.id == tabId }?.let { _lastClosed.value = it }
         live.remove(tabId)?.let {
             it.setActive(false)
             it.close()
+        }
+        if (settings.clearOnClose.value) {
+            runCatching { storage.clearDataForSessionContext(tabId) }
         }
         counter.forget(tabId)
         _tabs.update { list -> list.filterNot { it.id == tabId } }
@@ -89,7 +101,6 @@ class TabManager(
             _activeId.value = _tabs.value.lastOrNull()?.id
             _activeId.value?.let { select(it) }
         }
-        Log.i(TAG, "closed tab $tabId (live=${live.size})")
     }
 
     fun navigate(tabId: String, input: String) {
@@ -98,11 +109,23 @@ class TabManager(
         update(tabId) { it.copy(url = url) }
     }
 
+    /** Reopens the last closed tab with its URL. */
+    fun reopenClosed() {
+        val tab = _lastClosed.value ?: return
+        _lastClosed.value = null
+        newTab(tab.url.ifBlank { null })
+    }
+
+    /** Opens the current site again with tracking protection off for this tab only. */
+    fun relaxCurrentSite() {
+        val current = _tabs.value.firstOrNull { it.id == _activeId.value } ?: return
+        newTab(current.url.ifBlank { null }, relaxed = true)
+    }
+
     fun goBack(tabId: String) = live[tabId]?.goBack() ?: Unit
     fun goForward(tabId: String) = live[tabId]?.goForward() ?: Unit
     fun reload(tabId: String) = live[tabId]?.reload() ?: Unit
 
-    /** Called on TRIM_MEMORY_RUNNING_LOW: drop every background session. */
     fun trimBackgroundSessions() {
         val active = _activeId.value
         val victims = live.keys.filter { it != active }
@@ -115,12 +138,6 @@ class TabManager(
             counter.forget(id)
         }
         _tabs.update { list -> list.map { if (it.id in victims) it.copy(live = false) else it } }
-        Log.i(TAG, "trimmed ${victims.size} background sessions (live=${live.size})")
-    }
-
-    fun shutdown() {
-        live.values.forEach { runCatching { it.close() } }
-        live.clear()
     }
 
     private fun evictOne() {
@@ -132,7 +149,6 @@ class TabManager(
         }
         counter.forget(victim.id)
         _tabs.update { list -> list.map { if (it.id == victim.id) it.copy(live = false) else it } }
-        Log.i(TAG, "evicted tab ${victim.id} to stay under $MAX_TABS")
     }
 
     private fun attach(tabId: String, session: GeckoSession) {
@@ -168,7 +184,7 @@ class TabManager(
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 counter.onPageStart(tabId)
-                update(tabId) { it.copy(progress = 0, blocked = 0) }
+                update(tabId) { it.copy(progress = 0) }
             }
 
             override fun onProgressChange(session: GeckoSession, progress: Int) {
@@ -189,8 +205,33 @@ class TabManager(
                 update(tabId) { it.copy(title = title.orEmpty()) }
             }
 
+            override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {
+                downloads.handle(response.uri.orEmpty(), response)
+            }
+
             override fun onCrash(session: GeckoSession) {
                 update(tabId) { it.copy(live = false) }
+            }
+        }
+
+        session.permissionDelegate = object : GeckoSession.PermissionDelegate {
+            override fun onContentPermissionRequest(
+                session: GeckoSession,
+                perm: GeckoSession.PermissionDelegate.ContentPermission,
+            ): GeckoResult<Int>? {
+                val allow = GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                val deny = GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                return when (perm.permission) {
+                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION ->
+                        GeckoResult.fromValue(if (notificationsAllowed()) allow else deny)
+
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE,
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE,
+                    GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION,
+                    -> GeckoResult.fromValue(deny)
+
+                    else -> null
+                }
             }
         }
 
@@ -201,18 +242,18 @@ class TabManager(
         _tabs.update { list -> list.map { if (it.id == tabId) block(it) else it } }
     }
 
+    fun normalize(input: String): String {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return "about:blank"
+        if (trimmed.contains("://") || trimmed.startsWith("about:")) return trimmed
+        if (trimmed.contains(" ") || !trimmed.contains(".")) {
+            return settings.searchEngine.value.urlFor(trimmed)
+        }
+        return "https://$trimmed"
+    }
+
     companion object {
         private const val TAG = "Wedjat"
-        const val MAX_TABS = 6
-
-        fun normalize(input: String): String {
-            val trimmed = input.trim()
-            if (trimmed.isEmpty()) return "about:blank"
-            if (trimmed.contains("://") || trimmed.startsWith("about:")) return trimmed
-            if (trimmed.contains(" ") || !trimmed.contains(".")) {
-                return "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(trimmed, "UTF-8")
-            }
-            return "https://$trimmed"
-        }
+        const val MAX_TABS = 20
     }
 }

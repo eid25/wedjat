@@ -1,8 +1,5 @@
 package com.eid.wedjat.ui
 
-/**
- * Everything a skin is allowed to ask for. Implemented by the presenter.
- */
 interface BrowserActions {
     fun navigate(input: String)
     fun back()
@@ -11,4 +8,22 @@ interface BrowserActions {
     fun newTab()
     fun selectTab(tabId: String)
     fun closeTab(tabId: String)
+
+    fun openSettings()
+    fun closeSettings()
+    fun setSearchEngine(id: String)
+    fun setBlocking(enabled: Boolean)
+    fun setExtensionEnabled(id: String, enabled: Boolean)
+    fun removeExtension(id: String)
+    fun installExtensionFromUrl(url: String)
+    fun pickExtensionFile()
+    fun installExtensionFromFile(uri: String)
+    fun requestNotifications()
+    fun clearMessage()
+
+    fun setClearOnClose(value: Boolean)
+    fun setBlockScripts(value: Boolean)
+    fun setForceDark(value: Boolean)
+    fun reopenClosedTab()
+    fun relaxCurrentSite()
 }

@@ -1,10 +1,12 @@
 package com.eid.wedjat
 
+import android.Manifest
 import android.content.ComponentCallbacks2
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,11 +18,22 @@ import com.eid.wedjat.ui.theme.WedjatTheme
 
 class MainActivity : ComponentActivity() {
 
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            (application as WedjatApp).container.presenter.onNotificationPermissionResult(granted)
+        }
+
+    private val pickXpi =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { (application as WedjatApp).container.presenter.installExtensionFromFile(it.toString()) }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The page owns the whole screen: it draws behind the status and navigation bars.
         enableEdgeToEdge()
         val container = (application as WedjatApp).container
+        container.presenter.onRequestNotifications = { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        container.presenter.onPickExtensionFile = { pickXpi.launch(arrayOf("*/*")) }
         container.start()
         setContent {
             val state by container.presenter.state.collectAsState()
