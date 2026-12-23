@@ -13,12 +13,19 @@ data class ExtensionPermissionRequest(
     val permissions: List<String> = emptyList(),
     val origins: List<String> = emptyList(),
     val dataCollection: List<String> = emptyList(),
+    /**
+     * True only when GeckoView says this extension came from the app's own assets.
+     *
+     * The id is free text inside the manifest, so an XPI can call itself
+     * `uBlock0@raymondhill.net` and skip the question. The engine's flag cannot be
+     * forged that way.
+     */
+    val builtInByEngine: Boolean = false,
 ) {
-    /** uBlock Origin ships inside the app; the user never installs it by hand. */
-    val isBuiltIn: Boolean get() = extensionId == ExtensionManager.UBLOCK_ID
+    val isBuiltIn: Boolean get() = builtInByEngine
 
     /** Only a real, user-initiated install needs a question. */
-    val needsUserDecision: Boolean get() = !isBuiltIn
+    val needsUserDecision: Boolean get() = !builtInByEngine
 
     val isEmpty: Boolean get() = permissions.isEmpty() && origins.isEmpty()
 }

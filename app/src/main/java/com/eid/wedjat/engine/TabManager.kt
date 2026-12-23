@@ -337,6 +337,21 @@ class TabManager(
         navigate(tabId, url)
     }
 
+    /**
+     * "Clear cookies when the app closes", done for real.
+     *
+     * The old code cleared one host when a tab was closed, which is not what the
+     * setting says and not what the user expects. On leaving the app this drops
+     * cookies and site storage for every site.
+     */
+    fun clearOnCloseIfNeeded() {
+        if (!settings.clearOnClose.value) return
+        runCatching {
+            storage.clearData(org.mozilla.geckoview.StorageController.ClearFlags.ALL)
+        }.onFailure { Log.w(TAG, "could not clear storage on close", it) }
+        approved.clear()
+    }
+
     /** Opens the current site again with tracking protection off for this tab only. */
     fun relaxCurrentSite() {
         val current = _tabs.value.firstOrNull { it.id == _activeId.value } ?: return

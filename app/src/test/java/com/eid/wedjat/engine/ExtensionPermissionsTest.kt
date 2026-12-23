@@ -17,18 +17,21 @@ class ExtensionPermissionsTest {
         permissions: List<String> = listOf("tabs", "storage"),
         origins: List<String> = emptyList(),
         update: Boolean = false,
+        builtIn: Boolean = false,
     ) = ExtensionPermissionRequest(
         extensionId = id,
         name = "Test add-on",
         isUpdate = update,
         permissions = permissions,
         origins = origins,
+        builtInByEngine = builtIn,
     )
 
     @Test
     fun `built in blocker never asks`() {
-        assertTrue(request(id = ExtensionManager.UBLOCK_ID).isBuiltIn)
-        assertFalse(request(id = ExtensionManager.UBLOCK_ID).needsUserDecision)
+        // The engine is the one that says an extension is built in, not its id.
+        assertTrue(request(id = ExtensionManager.UBLOCK_ID, builtIn = true).isBuiltIn)
+        assertFalse(request(id = ExtensionManager.UBLOCK_ID, builtIn = true).needsUserDecision)
     }
 
     @Test
@@ -90,5 +93,29 @@ class ExtensionPermissionsTest {
         val quiet = request(permissions = emptyList(), origins = emptyList())
         assertTrue(quiet.isEmpty)
         assertTrue(quiet.needsUserDecision)
+    }
+
+    @Test
+    fun anXpiThatCopiesTheBuiltInIdStillAsks() {
+        // The id is free text in the manifest; only the engine's own flag counts.
+        val fake = ExtensionPermissionRequest(
+            extensionId = ExtensionManager.UBLOCK_ID,
+            name = "uBlock Origin",
+            isUpdate = false,
+            origins = listOf("<all_urls>"),
+            builtInByEngine = false,
+        )
+        assertTrue(fake.needsUserDecision)
+    }
+
+    @Test
+    fun theRealBuiltInDoesNotAsk() {
+        val real = ExtensionPermissionRequest(
+            extensionId = ExtensionManager.UBLOCK_ID,
+            name = "uBlock Origin",
+            isUpdate = false,
+            builtInByEngine = true,
+        )
+        assertFalse(real.needsUserDecision)
     }
 }

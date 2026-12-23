@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import com.eid.wedjat.library.HostMatch
 import kotlinx.coroutines.withContext
 import org.mozilla.geckoview.GeckoSession
 import java.time.ZoneId
@@ -524,6 +525,7 @@ class BrowserPresenter(
                 )
             }
         }
+        clipboard.clearLeftover()
         trackCurrentPage()
     }
 
@@ -679,6 +681,7 @@ class BrowserPresenter(
             kotlinx.coroutines.delay(wait.coerceAtLeast(0L) + 250L)
             if (screen.value == Screen.VAULT) {
                 vaultLock.relock()
+                vault.lock()
                 screen.value = Screen.BROWSER
                 vaultQuery.value = ""
                 vaultPrompt.value = true
@@ -694,6 +697,23 @@ class BrowserPresenter(
 
     override fun cancelVaultUnlock() {
         vaultPrompt.value = false
+    }
+
+    /**
+     * Called when the app goes to the background: lock the vault (dropping the
+     * decrypted passwords) and clear cookies if the setting asks for it.
+     */
+    fun onAppBackground() {
+        vaultLockJob?.cancel()
+        if (com.eid.wedjat.engine.ExtrasSettings.get(context).current.lockOnBackground) {
+            vaultLock.relock()
+            vault.lock()
+            if (screen.value == Screen.VAULT) {
+                screen.value = Screen.BROWSER
+                vaultQuery.value = ""
+            }
+        }
+        tabs.clearOnCloseIfNeeded()
     }
 
     override fun closeVault() {
@@ -726,6 +746,14 @@ class BrowserPresenter(
 
     override fun vaultFill(id: String) {
         val entry = vault.entries.value.firstOrNull { it.id == id } ?: return
+        val pageHost = PrivacySettings.normalizeHost(activeTab()?.url)
+        val entryHost = PrivacySettings.normalizeHost(entry.host)
+        // A password goes only into the site it was saved for. Filling on any open
+        // page hands it to whatever page is in front, which is the phishing case.
+        if (pageHost == null || entryHost == null || !HostMatch.covers(pageHost, entryHost)) {
+            vaultMessage.value = "الباسورد ده محفوظ لـ${entryHost ?: entry.host}، مش للصفحة اللي مفتوحة"
+            return
+        }
         val session = activeId?.let { tabs.session(it) }
         vaultAutofill.fill(session, entry)
         vaultMessage.value = "عبّيت ${entry.username.ifBlank { entry.title }}"

@@ -127,11 +127,14 @@ object Typosquat {
                 pos++
                 if (d < 0) return label
                 i += d * w
-                if (d < k) break
-                w *= (36 - k)
+                // RFC 3492: the threshold is the clamped distance from the bias,
+                // not the position counter itself.
+                val t = (k - bias).coerceIn(1, 26)
+                if (d < t) break
+                w *= (36 - t)
                 k += 36
             }
-            k = adapt(i - oldi, output.length + 1, oldi == 0)
+            bias = adapt(i - oldi, output.length + 1, oldi == 0)
             n += i / (output.length + 1)
             i %= output.length + 1
             output.insert(i, n.toChar())

@@ -21,13 +21,13 @@ import javax.crypto.spec.SecretKeySpec
  * The full backup: one file, encrypted with a password the owner picks.
  *
  * What goes in: every preference file the app keeps (settings, bookmarks, reading
- * list, start-page shortcuts, engines, per-site permissions, language, tabs), the
- * password vault, and the engine's own cookies and history databases when they exist.
+ * list, start-page shortcuts, engines, per-site permissions, language, tabs), and the
+ * engine's own cookies and history databases when they exist.
  *
- * The vault is encrypted at rest by a key that never leaves the Android Keystore, so
- * copying that file would produce a backup nothing can open after a reinstall. Here it
- * is decrypted inside the app and re-encrypted under the backup password; a restore
- * decrypts it and the vault re-encrypts it with the new device's key.
+ * What does not go in: the password vault. Its key lives in the Android Keystore of
+ * this phone, so a copied vault file would open on no other device. The manifest says
+ * so in `skipped`, and the restore screen reports zero passwords instead of promising
+ * passwords it never carried.
  *
  * The backup describes itself: `manifest` lists what went in, what was skipped and why,
  * so nobody has to guess whether history or cookies made it.
@@ -105,7 +105,7 @@ object BackupManager {
         payload.put("vault", JSONArray())
         skipped.put(
             JSONObject().put("section", "vault").put("file", "vault")
-                .put("reason", "no vault in this version"),
+                .put("reason", "the vault is not carried in a backup"),
         )
 
         val files = JSONObject()

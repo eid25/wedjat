@@ -58,6 +58,15 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+    /**
+     * Leaving the app is when the vault locks and, if the user asked for it, when the
+     * cookies and site storage go. Both used to happen only when a tab was closed.
+     */
+    override fun onStop() {
+        super.onStop()
+        (application as WedjatApp).container.presenter.onAppBackground()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

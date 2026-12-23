@@ -1,54 +1,41 @@
 package com.eid.wedjat.core
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The backup is only as complete as `PrefsFiles`. These tests are the guard the
- * project asked for: a store the app writes is in the backup list, in the same
- * shape as the others, or this fails.
+ * A store that is missing from [PrefsFiles] is a store the backup silently drops, and
+ * the user finds their settings gone on a new phone. This test walks the source and
+ * fails when a preferences file exists in code but not in the list.
  */
 class PrefsFilesTest {
 
-    @Test
-    fun `no store is listed twice`() {
-        assertEquals(
-            "a store name appears more than once",
-            PrefsFiles.ALL.size,
-            PrefsFiles.ALL.toSet().size,
-        )
-    }
+    private val sources: File = File("src/main/java")
 
-    @Test
-    fun `the download and reading stores are carried by a backup`() {
-        listOf(
-            PrefsFiles.DOWNLOADS,
-            PrefsFiles.LIBRARY,
-            PrefsFiles.READER,
-            PrefsFiles.SETTINGS,
-            PrefsFiles.TABS,
-            PrefsFiles.LANG,
-            PrefsFiles.ENGINES,
-            PrefsFiles.EXTRAS,
-            PrefsFiles.PRIVACY,
-        ).forEach { name ->
-            assertTrue("$name is missing from the backup list", name in PrefsFiles.BACKED_UP)
+    private fun namesInSource(): Set<String> {
+        val fromCall = Regex("""getSharedPreferences\(\s*"([^"]+)"""")
+        val fromConst = Regex("""(?:PREFS|K_PREFS)\s*=\s*"([^"]+)"""")
+        val found = mutableSetOf<String>()
+        sources.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.forEach { file ->
+            val text = file.readText()
+            fromCall.findAll(text).forEach { found += it.groupValues[1] }
+            fromConst.findAll(text).forEach { found += it.groupValues[1] }
         }
+        return found
     }
 
     @Test
-    fun `a store is either backed up or deliberately skipped`() {
-        assertTrue(
-            "a store is both backed up and skipped",
-            PrefsFiles.BACKED_UP.intersect(PrefsFiles.SKIPPED.toSet()).isEmpty(),
-        )
+    fun everyPreferencesFileInTheSourceIsKnown() {
+        val known = PrefsFiles.ALL.toSet()
+        val missing = namesInSource().filterNot { it in known }.sorted()
+        assertEquals("preferences files missing from PrefsFiles", emptyList<String>(), missing)
     }
 
     @Test
-    fun `every name keeps the prefix the backup format assumes`() {
-        PrefsFiles.ALL.forEach { name ->
-            assertTrue(name, name.startsWith("wedjat_"))
-        }
+    fun everyKnownFileIsUniqueAndBackedUpOrSkipped() {
+        assertEquals(PrefsFiles.ALL.size, PrefsFiles.ALL.toSet().size)
+        assertTrue(PrefsFiles.BATCH_ONE in PrefsFiles.BACKED_UP)
     }
 }

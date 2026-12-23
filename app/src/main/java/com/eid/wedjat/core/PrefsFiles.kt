@@ -22,6 +22,9 @@ object PrefsFiles {
     const val PRIVACY = "wedjat_privacy"
     const val READER = "wedjat_reader"
 
+    /** Containers, gesture bar, vault timeout, clipboard timeout, lookalike warning. */
+    const val BATCH_ONE = "wedjat_batch1"
+
     /** Names older versions wrote. Kept so a backup made by one of them still restores. */
     const val BOOKMARKS = "wedjat_bookmarks"
     const val CAPSULE = "wedjat_capsule"
@@ -31,6 +34,9 @@ object PrefsFiles {
 
     /** Per-site blocking counters: they describe this phone's browsing, not the user's data. */
     const val BLOCKED = "wedjat_blocked"
+
+    /** A clipboard stamp and a hash, so a copy left behind by a killed process is cleared. */
+    const val CLIPBOARD = "wedjat_clipboard"
 
     /** What a backup carries, and what a restore writes back. */
     val BACKED_UP: List<String> = listOf(
@@ -43,6 +49,7 @@ object PrefsFiles {
         EXTRAS,
         PRIVACY,
         READER,
+        BATCH_ONE,
         BOOKMARKS,
         CAPSULE,
         EXT_SITES,
@@ -51,7 +58,7 @@ object PrefsFiles {
     )
 
     /** Stores that exist but are deliberately left out of a backup. */
-    val SKIPPED: List<String> = listOf(BLOCKED)
+    val SKIPPED: List<String> = listOf(BLOCKED, CLIPBOARD)
 
     val ALL: List<String> = BACKED_UP + SKIPPED
 }

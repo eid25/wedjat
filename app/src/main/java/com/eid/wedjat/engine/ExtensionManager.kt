@@ -114,6 +114,7 @@ class ExtensionManager(
         permissions = permissions.toList(),
         origins = origins.toList(),
         dataCollection = dataCollection.toList(),
+        builtInByEngine = extension.isBuiltIn,
     )
 
     suspend fun installBuiltInUblock(): WebExtension {
@@ -164,7 +165,8 @@ class ExtensionManager(
 
     suspend fun installFromUrl(url: String) {
         val cleaned = url.trim()
-        require(cleaned.startsWith("https://") || cleaned.startsWith("http://")) {
+        // Plain http would let anything on the path swap the file for its own.
+        require(cleaned.startsWith("https://")) {
             "العنوان لازم يبدأ بـ https://"
         }
         val ext = controller.install(cleaned).await()

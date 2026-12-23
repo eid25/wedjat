@@ -359,7 +359,8 @@ class DownloadManager(
                 }
                 throw stopped
             } catch (t: Throwable) {
-                Log.w(TAG, "download stopped: ${item.url}", t)
+                // Download URLs carry signatures and tokens; the host is enough to debug.
+                Log.w(TAG, "download stopped: ${PrivacySettings.normalizeHost(item.url) ?: "?"}", t)
                 val partial = part.length()
                 // Keep what arrived so the next attempt can ask for the rest.
                 if (partial > 0 && item.url.startsWith("http")) {

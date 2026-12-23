@@ -67,6 +67,17 @@ class PasswordVault(private val context: Context) {
             }
     }
 
+    /**
+     * Drops every decrypted password and makes the next open read the file again.
+     *
+     * The lock is not only a screen: while the vault is locked nothing in the app
+     * should still hold the passwords in clear text.
+     */
+    fun lock() {
+        _entries.value = emptyList()
+        loaded = false
+    }
+
     fun search(query: String): List<VaultEntry> {
         val needle = query.trim().lowercase()
         if (needle.isEmpty()) return _entries.value
