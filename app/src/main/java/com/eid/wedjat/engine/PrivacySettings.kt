@@ -1,5 +1,6 @@
 package com.eid.wedjat.engine
 
+import com.eid.wedjat.library.HostMatch
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -401,7 +402,6 @@ class PrivacySettings private constructor(context: Context) {
         }
 
         /** "a.b.example.com" matches a rule of "example.com". */
-        fun matches(host: String, rule: String): Boolean =
-            host == rule || host.endsWith(".$rule")
+        fun matches(host: String, rule: String): Boolean = HostMatch.covers(host, rule)
     }
 }
