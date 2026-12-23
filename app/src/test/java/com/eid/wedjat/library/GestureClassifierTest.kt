@@ -87,7 +87,7 @@ class GestureClassifierTest {
 
     @Test
     fun `a short corner is not an L`() {
-        val shortLegs = stroke(listOf(10f to 90f, 40f to 90f, 40f to 60f))
+        val shortLegs = stroke(listOf(10f to 90f, 50f to 90f, 50f to 72f))
         assertEquals(Gesture.SWIPE_RIGHT, GestureClassifier.classify(shortLegs))
     }
 

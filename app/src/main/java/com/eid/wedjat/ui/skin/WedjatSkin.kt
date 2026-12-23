@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -192,6 +193,32 @@ fun WedjatSkin(
                         .navigationBarsPadding()
                         .padding(bottom = Metrics.CapsuleHeight + Metrics.CapsuleBottom),
                 )
+                EdgeSwipeZone(
+                    onEdgeSwipe = {
+                        state.gestureBar.bindings[com.eid.wedjat.library.Gesture.EDGE_SWIPE]
+                            ?.let { actions.runGesture(it) }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(bottom = Metrics.CapsuleHeight + Metrics.CapsuleBottom),
+                )
+            }
+            state.historyStrip?.let { strip ->
+                HistoryStripRow(
+                    entries = strip,
+                    palette = palette,
+                    onPick = { actions.historyStripJump(it) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(
+                            bottom = Metrics.CapsuleHeight + Metrics.CapsuleBottom + 32.dp,
+                            start = Metrics.CapsuleSideInset,
+                            end = Metrics.CapsuleSideInset,
+                        ),
+                )
             }
         }
 
@@ -215,6 +242,9 @@ fun WedjatSkin(
         }
         if (state.search.imagesOpen) {
             ImageSearchSheet(state = state, actions = actions, palette = palette)
+        }
+        if (state.commandsOpen) {
+            CommandPanel(state = state, actions = actions, palette = palette)
         }
     }
 }
@@ -299,6 +329,7 @@ private fun Capsule(
                 onClick = {
                     if (mode == Mode.EDITING) mode = Mode.COMPACT else actions.back()
                 },
+                onLongClick = if (mode == Mode.COMPACT) ({ actions.openHistoryStrip() }) else null,
                 enabled = mode == Mode.EDITING || state.canGoBack,
                 palette = palette,
             ) { tint ->
@@ -536,6 +567,7 @@ private fun CircleButton(
     onClick: () -> Unit,
     enabled: Boolean,
     palette: WedjatColors,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable (Color) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -555,11 +587,12 @@ private fun CircleButton(
             }
             .clip(CircleShape)
             .background(palette.fill)
-            .clickable(
+            .combinedClickable(
                 enabled = enabled,
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
+                onLongClick = onLongClick,
             ),
         contentAlignment = Alignment.Center,
     ) {

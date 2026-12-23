@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,12 +28,21 @@ import com.eid.wedjat.library.Gesture
 import com.eid.wedjat.library.GestureAction
 import com.eid.wedjat.library.GestureBar
 import com.eid.wedjat.library.GestureBarConfig
+import com.eid.wedjat.library.GestureClassifier
+import com.eid.wedjat.library.GestureLimits
+import com.eid.wedjat.library.GestureSample
+import com.eid.wedjat.library.GestureStroke
 import com.eid.wedjat.ui.theme.Almarai
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The gesture bar: a thin strip under the address capsule where the user's own
- * swipes do what they chose. It reads the direction of the drag and hands the
- * action to the presenter; the mapping itself is `library/GestureBarModel`.
+ * gestures do what they chose. It records the stroke and hands it to
+ * `library/GestureClassifier`, which decides which gesture it was; the mapping from
+ * gesture to action is `library/GestureBarModel`.
+ *
+ * The stroke is sampled on a timer as well as on movement, because a finger that is
+ * held still produces no events and a long press would otherwise look like a tap.
  */
 @Composable
 internal fun GestureBarView(
@@ -39,10 +51,17 @@ internal fun GestureBarView(
     onGesture: (GestureAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val threshold = with(LocalDensity.current) { 26.dp.toPx() }
+    val limits = remember { GestureLimits() }
+    val holdLimitMs = remember { 1_600L }
+    val sampleEveryMs = remember { 80L }
+    var lastTapAt by remember { mutableLongStateOf(-1L) }
+    var lastTapX by remember { mutableFloatStateOf(0f) }
+    var lastTapY by remember { mutableFloatStateOf(0f) }
+
     val left = config.bindings[Gesture.SWIPE_RIGHT]?.label.orEmpty()
     val tap = config.bindings[Gesture.TAP]?.label.orEmpty()
     val right = config.bindings[Gesture.SWIPE_LEFT]?.label.orEmpty()
+
     Row(
         modifier = modifier
             .height(28.dp)
@@ -51,20 +70,36 @@ internal fun GestureBarView(
             .pointerInput(config) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    var total = Offset.Zero
+                    val startedAt = System.currentTimeMillis()
+                    val samples = ArrayList<GestureSample>()
+                    var x = down.position.x
+                    var y = down.position.y
+                    var pointers = 1
+                    samples += GestureSample(x, y, pointers, startedAt)
                     while (true) {
-                        val event = awaitPointerEvent()
+                        val event = withTimeoutOrNull(sampleEveryMs) { awaitPointerEvent() }
+                        if (event == null) {
+                            val now = System.currentTimeMillis()
+                            samples += GestureSample(x, y, pointers, now)
+                            if (now - startedAt >= holdLimitMs) break
+                            continue
+                        }
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        total += change.positionChange()
-                        val pressed = change.pressed
+                        pointers = maxOf(pointers, event.changes.count { it.pressed })
+                        x = change.position.x
+                        y = change.position.y
+                        samples += GestureSample(x, y, pointers, System.currentTimeMillis())
                         change.consume()
-                        if (!pressed) break
+                        if (!change.pressed) break
                     }
-                    val gesture = when {
-                        total.getDistance() < threshold -> Gesture.TAP
-                        kotlin.math.abs(total.x) > kotlin.math.abs(total.y) ->
-                            if (total.x > 0) Gesture.SWIPE_RIGHT else Gesture.SWIPE_LEFT
-                        else -> if (total.y > 0) Gesture.SWIPE_DOWN else Gesture.SWIPE_UP
+                    val stroke = GestureStroke(samples, lastTapAt, lastTapX, lastTapY)
+                    val gesture = GestureClassifier.classify(stroke, limits)
+                    if (gesture == Gesture.TAP || gesture == Gesture.DOUBLE_TAP) {
+                        lastTapAt = samples.last().timeMs
+                        lastTapX = samples.last().x
+                        lastTapY = samples.last().y
+                    } else {
+                        lastTapAt = -1L
                     }
                     GestureBar.actionFor(config, gesture)?.let(onGesture)
                 }
