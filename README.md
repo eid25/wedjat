@@ -6,7 +6,7 @@
 A private Android browser built on Firefox's engine (GeckoView). Ad blocking is
 not an optional add-on: it is the point.
 
-**آخر إصدار / latest release:** [v0.3.1](https://github.com/eid25/wedjat/releases/tag/v0.3.1)
+**آخر إصدار / latest release:** [v0.3.3](https://github.com/eid25/wedjat/releases/tag/v0.3.3)
 
 ---
 
@@ -140,3 +140,21 @@ Needs JDK 17, Android SDK platform 37.2 and build-tools 36. See `docs/contributi
 `app/src/main/assets/extensions/ublock/LICENSE.txt`). خط Almarai بترخيص OFL
 (`app/src/main/assets/almarai-OFL.txt`). Mozilla Readability بترخيص Apache-2.0
 (`app/src/main/assets/extensions/wedjat-pages/READABILITY-LICENSE.txt`).
+
+---
+
+## النسخة الاحتياطية والتوقيع · Backup and signing
+
+- **نسخة احتياطية كاملة** من الإعدادات: صفحة الإعدادات ← «نسخة احتياطية كاملة». ملف واحد مشفّر بكلمة سر (12 حرف على الأقل) بيتحفظ في المكان اللي تختاره.
+- الملف **فيه كوكيز جلسات دخول**: خزّنه في مكان آمن ومتشاركوش.
+- زر **«تحقق من النسخة»** بيفك الملف ويعرض الأقسام من غير ما يلمس بياناتك.
+- نزّل الـAPK من صفحة الإصدارات الرسمية بس.
+- بصمة شهادة التوقيع (SHA-256): `aa5859367210fff08e67c143bcdacf8661cff963c3466b1b926819116b62ee97`
+- **المفتاح القديم مكشوف** (كان في تاريخ الريبو). من 0.4.0 التوقيع بمفتاح جديد، فالترقية لـ0.4.0 بتحتاج إعادة تثبيت — اعمل نسخة احتياطية الأول.
+
+- **Full backup** lives in Settings: one password-encrypted file (12 characters minimum) saved to a folder you pick.
+- That file **contains login session cookies**: keep it safe, never share it.
+- **Check a backup** decrypts the file and lists its sections without touching your data.
+- Download the APK only from the official releases page.
+- Signing certificate SHA-256: `aa5859367210fff08e67c143bcdacf8661cff963c3466b1b926819116b62ee97`
+- **The old signing key is exposed** (it lived in this repository's history). From 0.4.0 releases are signed with a new key, so moving to 0.4.0 needs a reinstall. Make a backup first.
