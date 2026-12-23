@@ -229,6 +229,7 @@ fun WedjatSkin(
             if (state.gestureBar.enabled) {
                 GestureBarView(
                     config = state.gestureBar,
+                    custom = state.gestureStudio.saved,
                     palette = palette,
                     onGesture = { actions.runGesture(it) },
                     modifier = Modifier

@@ -21,10 +21,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eid.wedjat.library.CustomGesture
+import com.eid.wedjat.library.DrawnGestures
 import com.eid.wedjat.library.Gesture
 import com.eid.wedjat.library.GestureAction
 import com.eid.wedjat.library.GestureBar
 import com.eid.wedjat.library.GestureBarConfig
+import com.eid.wedjat.library.StrokePoint
 import com.eid.wedjat.ui.theme.Almarai
 
 /**
@@ -35,6 +38,7 @@ import com.eid.wedjat.ui.theme.Almarai
 @Composable
 internal fun GestureBarView(
     config: GestureBarConfig,
+    custom: List<CustomGesture>,
     palette: WedjatColors,
     onGesture: (GestureAction) -> Unit,
     modifier: Modifier = Modifier,
@@ -52,13 +56,24 @@ internal fun GestureBarView(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var total = Offset.Zero
+                    val path = ArrayList<StrokePoint>()
+                    path += StrokePoint(down.position.x.toDouble(), down.position.y.toDouble())
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         total += change.positionChange()
+                        path += StrokePoint(change.position.x.toDouble(), change.position.y.toDouble())
                         val pressed = change.pressed
                         change.consume()
                         if (!pressed) break
+                    }
+                    // A shape the user drew themselves is looked up first; a plain
+                    // swipe still does whatever the bar was set to.
+                    val drawn = DrawnGestures.pattern(path)
+                    val customAction = DrawnGestures.actionFor(custom, drawn)
+                    if (customAction != null) {
+                        onGesture(customAction)
+                        return@awaitEachGesture
                     }
                     val gesture = when {
                         total.getDistance() < threshold -> Gesture.TAP
