@@ -268,11 +268,7 @@ class ExtrasSettings private constructor(context: Context) {
                 instance ?: ExtrasSettings(context.applicationContext).also { instance = it }
             }
 
-        /** The DoH endpoint for a provider key. */
-        fun dohUri(provider: String): String = when (provider) {
-            DOH_GOOGLE -> "https://dns.google/dns-query"
-            DOH_QUAD9 -> "https://dns.quad9.net/dns-query"
-            else -> "https://cloudflare-dns.com/dns-query"
-        }
+        /** The DoH endpoint for a provider key. One source: [GeckoPrefs]. */
+        fun dohUri(provider: String): String = GeckoPrefs.dohUri(provider)
     }
 }

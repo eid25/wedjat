@@ -1,6 +1,7 @@
 package com.eid.wedjat.engine
 
 import android.util.SparseArray
+import com.eid.wedjat.library.VaultFillRules
 import org.mozilla.geckoview.Autofill
 import org.mozilla.geckoview.GeckoSession
 
@@ -76,13 +77,21 @@ class VaultAutofill(private val vault: PasswordVault) {
         }
     }
 
-    /** Fills the entry's username and password into the form that is open now. */
+    /**
+     * Fills the entry's username and password into the form that is open now.
+     *
+     * A page can carry a frame from another site, and GeckoView reports the fields in
+     * that frame like any other. Each field is checked against the host the login was
+     * saved for, so a password picked for one site is never typed into a box that
+     * belongs to another.
+     */
     fun fill(tabSession: GeckoSession?, entry: VaultEntry) {
         val session = tabSession ?: return
         val auto = session.autofillSession ?: return
         val values = SparseArray<CharSequence>()
         walk(auto.root) { node ->
             val id = auto.dataFor(node)?.id ?: return@walk
+            if (!VaultFillRules.mayFill(node.domain, entry.host)) return@walk
             when (node.hint) {
                 Autofill.Hint.PASSWORD -> values.put(id, entry.password)
                 Autofill.Hint.USERNAME, Autofill.Hint.EMAIL_ADDRESS -> values.put(id, entry.username)
@@ -93,24 +102,38 @@ class VaultAutofill(private val vault: PasswordVault) {
         }
     }
 
-    /** Called when the person accepts "save this login". */
-    suspend fun save(host: String, username: String, password: String) {
+    /**
+     * Called when the person accepts "save this login".
+     *
+     * The vault is read first: it locks itself when the app goes to the background, and
+     * deciding against an empty list would add a second copy of a login that is already
+     * there instead of updating it.
+     */
+    suspend fun save(host: String, username: String, password: String): Boolean {
+        vault.load()
         val existing = vault.forHost(host).firstOrNull { it.username.equals(username, true) }
         if (existing != null) {
-            vault.update(existing.copy(password = password, updatedAt = System.currentTimeMillis()))
-            onSaved?.invoke("الباسورد اتحدّث في الخزنة")
-        } else {
-            vault.add(
-                VaultEntry(
-                    id = "",
-                    title = host,
-                    username = username,
-                    password = password,
-                    url = "https://$host",
-                ),
+            val updated = vault.update(existing.copy(password = password, updatedAt = System.currentTimeMillis()))
+            onSaved?.invoke(
+                if (updated != null) "الباسورد اتحدّث في الخزنة"
+                else "مش قادر أكتب الخزنة، الباسورد مااتحفظش",
             )
-            onSaved?.invoke("الباسورد اتحفظ في الخزنة")
+            return updated != null
         }
+        val added = vault.add(
+            VaultEntry(
+                id = "",
+                title = host,
+                username = username,
+                password = password,
+                url = "https://$host",
+            ),
+        )
+        onSaved?.invoke(
+            if (added != null) "الباسورد اتحفظ في الخزنة"
+            else "مش قادر أكتب الخزنة، الباسورد مااتحفظش",
+        )
+        return added != null
     }
 
     private fun isLoginField(node: Autofill.Node): Boolean = when (node.hint) {

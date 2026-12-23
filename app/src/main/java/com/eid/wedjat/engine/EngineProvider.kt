@@ -8,8 +8,12 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.eid.wedjat.BuildConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoPreferenceController
+import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
 
@@ -33,6 +37,13 @@ class EngineProvider(
 
     private val privacy: PrivacySettings = PrivacySettings.get(context)
     private val extras: ExtrasSettings = ExtrasSettings.get(context)
+
+    /** Preferences Gecko refused to take, so a switch that does nothing can be seen. */
+    private val _prefProblems = MutableStateFlow<List<String>>(emptyList())
+    val prefProblems: StateFlow<List<String>> = _prefProblems.asStateFlow()
+
+    /** Told once per apply when a preference did not land. */
+    var onPrefProblem: ((List<String>) -> Unit)? = null
 
     val runtime: GeckoRuntime by lazy {
         val blocking = ContentBlocking.Settings.Builder()
@@ -95,43 +106,59 @@ class EngineProvider(
             blocking.setQueryParameterStrippingEnabled(privacy.blockAds.value)
         }.onFailure { Log.w(TAG, "content blocking settings: ${it.message}") }
 
-        val prefs = buildList {
-            add(Triple("javascript.enabled", !privacy.blockScripts.value, true))
-            add(Triple("permissions.default.image", if (imagesBlocked()) 2 else 1, false))
-            add(Triple("network.http.referer.XOriginPolicy", if (privacy.blockReferrer.value) 2 else 0, false))
-            add(Triple("network.http.referer.XOriginTrimmingPolicy", if (privacy.blockReferrer.value) 2 else 0, false))
-            add(Triple("media.autoplay.default", if (privacy.blockAutoplay.value) 5 else 0, false))
-            add(Triple("media.autoplay.blocking_policy", if (privacy.blockAutoplay.value) 2 else 0, false))
-            add(Triple("dom.disable_open_during_load", privacy.blockPopups.value, true))
-            add(Triple("privacy.resistFingerprinting", privacy.resistFingerprinting.value, true))
-            add(Triple("privacy.fingerprintingProtection", privacy.resistFingerprinting.value, true))
-            add(Triple("privacy.trackingprotection.enabled", privacy.blockAds.value, true))
-            // DNS over HTTPS: mode 2 is "TRR first, fall back to the system resolver".
-            add(Triple("network.trr.mode", if (extras.current.dohEnabled) 2 else 0, false))
-            add(Triple("network.trr.uri", ExtrasSettings.dohUri(extras.current.dohProvider), false))
-            // A disabled peer connection cannot leak the local address around a VPN.
-            add(Triple("media.peerconnection.enabled", !extras.current.blockWebRtc, true))
-            // Data saver: ask sites for the lighter variant of what they have.
-            add(Triple("network.http.accept.default", extras.current.dataSaver, true))
+        val input = GeckoPrefs.Input(
+            blockScripts = privacy.blockScripts.value,
+            blockImages = privacy.blockImages.value,
+            imagesOnlyOnWifi = privacy.noImagesOnCellular.value,
+            dataSaver = extras.current.dataSaver,
+            onCellular = PrivacySettings.isCellularNow,
+            blockReferrer = privacy.blockReferrer.value,
+            blockAutoplay = privacy.blockAutoplay.value,
+            blockPopups = privacy.blockPopups.value,
+            resistFingerprinting = privacy.resistFingerprinting.value,
+            blockAds = privacy.blockAds.value,
+            dohEnabled = extras.current.dohEnabled,
+            dohProvider = extras.current.dohProvider,
+            blockWebRtc = extras.current.blockWebRtc,
+        )
+        val failed = java.util.Collections.synchronizedList(mutableListOf<String>())
+        GeckoPrefs.build(input).forEach { pref -> apply(pref, failed) }
+        Log.i(TAG, "privacy prefs applied: images=${GeckoPrefs.imagesBlocked(input)} js=${!input.blockScripts}")
+    }
+
+    /**
+     * Gecko takes a preference asynchronously and answers with a [GeckoResult], so a
+     * refusal arrives after the call and an exception never reaches the caller. Both
+     * are caught here: a switch that cannot be applied is reported instead of looking
+     * switched on.
+     */
+    private fun apply(pref: GeckoPref, failed: MutableList<String>) {
+        val branch = GeckoPreferenceController.PREF_BRANCH_USER
+        val result = runCatching {
+            when (pref) {
+                is GeckoPref.Flag -> GeckoPreferenceController.setGeckoPref(pref.name, pref.on, branch)
+                is GeckoPref.Number -> GeckoPreferenceController.setGeckoPref(pref.name, pref.value, branch)
+                is GeckoPref.Text -> GeckoPreferenceController.setGeckoPref(pref.name, pref.value, branch)
+            }
+        }.getOrElse {
+            Log.w(TAG, "pref ${pref.name}: ${it.message}")
+            fail(pref.name, failed)
+            return
         }
-        prefs.forEach { (name, value, isBoolean) ->
-            runCatching {
-                if (isBoolean) {
-                    GeckoPreferenceController.setGeckoPref(
-                        name,
-                        value as Boolean,
-                        GeckoPreferenceController.PREF_BRANCH_USER,
-                    )
-                } else {
-                    GeckoPreferenceController.setGeckoPref(
-                        name,
-                        value as Int,
-                        GeckoPreferenceController.PREF_BRANCH_USER,
-                    )
-                }
-            }.onFailure { Log.w(TAG, "pref $name: ${it.message}") }
-        }
-        Log.i(TAG, "privacy prefs applied: images=${imagesBlocked()} js=${!privacy.blockScripts.value}")
+        result.accept(
+            { _ -> },
+            { error ->
+                Log.w(TAG, "pref ${pref.name}: ${error?.message}")
+                fail(pref.name, failed)
+            },
+        )
+    }
+
+    private fun fail(name: String, failed: MutableList<String>) {
+        if (failed.contains(name)) return
+        failed.add(name)
+        _prefProblems.value = failed.toList()
+        onPrefProblem?.invoke(failed.toList())
     }
 
     /** Clears the network and image caches; the rest of the data is untouched. */
@@ -143,9 +170,6 @@ class EngineProvider(
         }.onSuccess { onDone?.invoke() }
             .onFailure { Log.w(TAG, "clear caches: ${it.message}") }
     }
-
-    private fun imagesBlocked(): Boolean =
-        privacy.blockImages.value || (privacy.noImagesOnCellular.value && PrivacySettings.isCellularNow)
 
     /** "No images on mobile data" only means something if we know we are on mobile data. */
     private fun watchNetwork(handler: Handler) {

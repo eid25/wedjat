@@ -1,6 +1,7 @@
 package com.eid.wedjat
 
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 import com.eid.wedjat.core.LanguageStore
 import com.eid.wedjat.core.SettingsStore
@@ -127,6 +128,7 @@ class AppContainer(context: Context) {
     )
 
     private var started = false
+    private var pendingExternalUrl: String? = null
     private val notificationIds = AtomicInteger(2000)
 
     init {
@@ -137,6 +139,10 @@ class AppContainer(context: Context) {
         presenter.bindVault()
         tabs.onNotice = { text -> presenter.showNotice(text) }
         tabs.onNoTabs = { tabs.newTab(HOME_URL) }
+        // A preference Gecko refuses is not allowed to look switched on.
+        engine.onPrefProblem = { names ->
+            presenter.showNotice("إعداد مش قادر يتطبق: ${names.joinToString(", ")}")
+        }
         scope.launch {
             language.lang.collect { lang -> downloads.lang = lang }
         }
@@ -173,12 +179,39 @@ class AppContainer(context: Context) {
                 tabs.onExtensionReady(ublock)
                 _boot.value = Boot.Ready(ublock.metaData.version)
                 Log.i(WedjatApp.TAG, "uBlock Origin ready: ${ublock.metaData.version}")
+                // Once per process, with the engine up: a start that still finds the
+                // note from the last background visit means the process was killed
+                // there, so "clear on close" runs now, before any page loads.
+                presenter.onColdStart()
                 if (!tabs.restore()) tabs.newTab(HOME_URL)
+                // A link that arrived before the engine was up opens now, in its own tab.
+                pendingExternalUrl?.let { url ->
+                    pendingExternalUrl = null
+                    tabs.newTab(url)
+                }
             } catch (t: Throwable) {
                 Log.e(WedjatApp.TAG, "boot failed", t)
                 _boot.value = Boot.Failed(t.message ?: t::class.java.simpleName)
                 runCatching { tabs.newTab(HOME_URL) }
             }
+        }
+    }
+
+    /**
+     * A link handed over by another app (the manifest declares Wedjat as a browser for
+     * http and https). On a cold start the engine is not up yet, so the address waits
+     * here and opens with the first tab.
+     */
+    fun openFromIntent(intent: Intent?) {
+        val url = com.eid.wedjat.library.IntentUrl.from(
+            action = intent?.action,
+            scheme = intent?.data?.scheme,
+            data = intent?.dataString,
+        ) ?: return
+        if (boot.value is Boot.Ready) {
+            tabs.newTab(url)
+        } else {
+            pendingExternalUrl = url
         }
     }
 

@@ -700,10 +700,38 @@ class BrowserPresenter(
     }
 
     /**
-     * Called when the app goes to the background: lock the vault (dropping the
-     * decrypted passwords) and clear cookies if the setting asks for it.
+     * The app went out of sight: lock the vault (dropping the decrypted passwords).
+     *
+     * "Clear on close" only notes that the app is in the background here. Android
+     * calls this when the person opens another app, takes a call or the screen turns
+     * off, and 0.6.1 cleared every cookie at that moment - signing the person out of
+     * every site for switching apps.
      */
     fun onAppBackground() {
+        lockVaultOnLeave()
+        applyClearOnClose(com.eid.wedjat.library.ClearOnClose.Event.BACKGROUNDED)
+    }
+
+    /** The app is in front again in the same process: it was never closed. */
+    fun onAppForeground() {
+        applyClearOnClose(com.eid.wedjat.library.ClearOnClose.Event.FOREGROUNDED)
+    }
+
+    /** The app is ending: this is the close "clear on close" was waiting for. */
+    fun onAppClosed() {
+        lockVaultOnLeave()
+        applyClearOnClose(com.eid.wedjat.library.ClearOnClose.Event.CLOSED)
+    }
+
+    /**
+     * A fresh start. If the note from the last background visit is still there, the
+     * process was killed while the app sat in the background, so the app did close.
+     */
+    fun onColdStart() {
+        applyClearOnClose(com.eid.wedjat.library.ClearOnClose.Event.COLD_START)
+    }
+
+    private fun lockVaultOnLeave() {
         vaultLockJob?.cancel()
         if (com.eid.wedjat.engine.ExtrasSettings.get(context).current.lockOnBackground) {
             vaultLock.relock()
@@ -713,7 +741,23 @@ class BrowserPresenter(
                 vaultQuery.value = ""
             }
         }
-        tabs.clearOnCloseIfNeeded()
+    }
+
+    private fun applyClearOnClose(event: com.eid.wedjat.library.ClearOnClose.Event) {
+        val action = com.eid.wedjat.library.ClearOnClose.decide(
+            event = event,
+            settingOn = settings.clearOnClose.value,
+            pending = settings.clearOnClosePending,
+        )
+        when (action) {
+            com.eid.wedjat.library.ClearOnClose.Action.REMEMBER -> settings.clearOnClosePending = true
+            com.eid.wedjat.library.ClearOnClose.Action.FORGET_REMEMBERED -> settings.clearOnClosePending = false
+            com.eid.wedjat.library.ClearOnClose.Action.CLEAR -> {
+                tabs.clearOnCloseIfNeeded()
+                settings.clearOnClosePending = false
+            }
+            com.eid.wedjat.library.ClearOnClose.Action.NONE -> Unit
+        }
     }
 
     override fun closeVault() {
@@ -731,7 +775,7 @@ class BrowserPresenter(
             return
         }
         scope.launch {
-            vault.add(
+            val saved = vault.add(
                 com.eid.wedjat.engine.VaultEntry(
                     id = "",
                     title = title.ifBlank { PrivacySettings.normalizeHost(url).orEmpty() },
@@ -740,7 +784,7 @@ class BrowserPresenter(
                     url = if (url.startsWith("http")) url else "https://${url.trim()}",
                 ),
             )
-            vaultMessage.value = "اتحفظ"
+            vaultMessage.value = if (saved != null) "اتحفظ" else "مش قادر أكتب الخزنة، الباسورد مااتحفظش"
         }
     }
 
@@ -761,8 +805,8 @@ class BrowserPresenter(
 
     override fun vaultDelete(id: String) {
         scope.launch {
-            vault.remove(id)
-            vaultMessage.value = "اتمسح"
+            val removed = vault.remove(id)
+            vaultMessage.value = if (removed) "اتمسح" else "مش قادر أكتب الخزنة، الباسورد مااتمسحش"
         }
     }
 
@@ -775,14 +819,23 @@ class BrowserPresenter(
     override fun vaultExport() { onExportVaultFile?.invoke() }
 
     fun writeVaultExport(uri: android.net.Uri) {
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use {
-                it.write(vault.exportJson().toByteArray(Charsets.UTF_8))
-            } ?: error("no stream")
-        }.onSuccess {
-            message.value = "اتصدّر. الملف ده فيه كلمات مرور مكشوفة: خزّنه في مكان آمن وامسحه بعد ما تخلص."
-        }.onFailure {
-            message.value = "التصدير فشل: ${it.message ?: "مش قادر أكتب الملف"}"
+        scope.launch {
+            // A locked vault reads the file first: exporting an empty list would tell
+            // the person their passwords are gone when they are only locked away.
+            val text = vault.exportJson()
+            if (text == null) {
+                message.value = "الخزنة مش قادرة تتفتح، مفيش حاجة اتصدّرت"
+                return@launch
+            }
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(text.toByteArray(Charsets.UTF_8))
+                } ?: error("no stream")
+            }.onSuccess {
+                message.value = "اتصدّر. الملف ده فيه كلمات مرور مكشوفة: خزّنه في مكان آمن وامسحه بعد ما تخلص."
+            }.onFailure {
+                message.value = "التصدير فشل: ${it.message ?: "مش قادر أكتب الملف"}"
+            }
         }
     }
 
@@ -791,6 +844,8 @@ class BrowserPresenter(
     override fun vaultAcceptSave() {
         val offer = vaultOffer.value as? com.eid.wedjat.engine.VaultAutofill.Offer.Save ?: return
         scope.launch {
+            // The vault may be locked; save() reads it first so an existing login for
+            // this site is updated instead of duplicated.
             vaultAutofill.save(offer.host, offer.username, offer.password)
             vaultOffer.value = null
         }

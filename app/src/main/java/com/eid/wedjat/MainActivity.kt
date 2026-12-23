@@ -59,12 +59,31 @@ class MainActivity : ComponentActivity() {
         }
 
     /**
-     * Leaving the app is when the vault locks and, if the user asked for it, when the
-     * cookies and site storage go. Both used to happen only when a tab was closed.
+     * Leaving the app locks the vault. "Clear on close" is not done here: going to
+     * another app is not closing this one, so that setting only notes the background
+     * visit and clears when the app really ends.
      */
     override fun onStop() {
         super.onStop()
-        (application as WedjatApp).container.presenter.onAppBackground()
+        val presenter = (application as WedjatApp).container.presenter
+        if (isFinishing) presenter.onAppClosed() else presenter.onAppBackground()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Back in front in the same process: the app was never closed.
+        (application as WedjatApp).container.presenter.onAppForeground()
+    }
+
+    /**
+     * A link from another app. With `singleTask` the running activity receives it here
+     * instead of being created again, which is why the address has to be taken from
+     * this intent as well as from [onCreate]'s.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        (application as WedjatApp).container.openFromIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,6 +113,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         container.start()
+        // A cold start from a link: open it once the engine has a tab to put it in.
+        if (savedInstanceState == null) container.openFromIntent(intent)
         setContent {
             val state by container.presenter.state.collectAsState()
             val extensionPrompt by container.presenter.extensionPrompt.collectAsState()

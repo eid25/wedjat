@@ -26,6 +26,15 @@ class SettingsStore(context: Context) {
     private val _clearOnClose = MutableStateFlow(prefs.getBoolean(KEY_CLEAR_ON_CLOSE, false))
     val clearOnClose: StateFlow<Boolean> = _clearOnClose.asStateFlow()
 
+    /**
+     * Set when the app went to the background with "clear on close" on. A start that
+     * still finds it means the process died in the background instead of coming back,
+     * which is the one close Android gives no callback for.
+     */
+    var clearOnClosePending: Boolean
+        get() = prefs.getBoolean(KEY_CLEAR_PENDING, false)
+        set(value) = prefs.edit().putBoolean(KEY_CLEAR_PENDING, value).apply()
+
     private val _blockScripts = MutableStateFlow(prefs.getBoolean(KEY_BLOCK_SCRIPTS, false))
     val blockScripts: StateFlow<Boolean> = _blockScripts.asStateFlow()
 
@@ -76,6 +85,7 @@ class SettingsStore(context: Context) {
         const val KEY_DISABLED = "disabled_extensions"
         const val KEY_NOTIF_ASKED = "notifications_asked"
         const val KEY_CLEAR_ON_CLOSE = "clear_on_close"
+        const val KEY_CLEAR_PENDING = "clear_on_close_pending"
         const val KEY_BLOCK_SCRIPTS = "block_scripts"
         const val KEY_FORCE_DARK = "force_dark"
     }

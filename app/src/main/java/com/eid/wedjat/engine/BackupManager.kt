@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.Base64
 import android.util.Log
 import com.eid.wedjat.core.PrefsFiles
+import com.eid.wedjat.library.SqliteFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -307,6 +308,9 @@ object BackupManager {
             val target = File(root, path)
             runCatching {
                 target.parentFile?.mkdirs()
+                // A -wal, -shm or -journal left by the database this copy replaces would
+                // be replayed over the restored file and undo the restore, so they go first.
+                SqliteFiles.companions(target.path).forEach { companion -> File(companion).delete() }
                 target.writeBytes(bytes)
                 count++
             }.onFailure { Log.w(TAG, "restore $path failed", it) }
