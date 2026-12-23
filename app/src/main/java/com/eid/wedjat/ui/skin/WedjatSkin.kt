@@ -565,13 +565,6 @@ private fun MenuButton(palette: WedjatColors, actions: BrowserActions) {
                 },
             )
             DropdownMenuItem(
-                text = { Text("الباسوردات", fontFamily = Almarai) },
-                onClick = {
-                    open = false
-                    actions.openVault()
-                },
-            )
-            DropdownMenuItem(
                 text = { Text("الخصوصية والحجب", fontFamily = Almarai) },
                 onClick = {
                     open = false
