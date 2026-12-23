@@ -81,3 +81,15 @@ export ANDROID_HOME=/tmp/asdk
 Toolchain: AGP 9.5.3 (Kotlin built in, do NOT add the kotlin.android plugin),
 Gradle 9.9.4, compileSdk 37 + minor 2, minSdk 31, targetSdk 35,
 GeckoView 162.0.20261218144139 (arm64-v8a only).
+
+## Release checklist (every version, no exceptions)
+
+A release is not done until all of these are true:
+
+1. `docs/releases/<version>.md` exists with **Arabic and English** notes written for the
+   user ("what changed for me"), not a changelog of file names.
+2. `README.md` (Arabic + English in the same file) is updated to match what the app does
+   in this version. No stale README.
+3. The GitHub repo description still describes the app accurately.
+4. The tag is pushed, and the APK is attached as a release asset. If the APK is too big
+   for the channel, put a download link and the SHA-256 checksum in the notes instead.
