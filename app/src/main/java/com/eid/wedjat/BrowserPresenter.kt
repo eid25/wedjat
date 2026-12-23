@@ -79,6 +79,9 @@ class BrowserPresenter(
     private val language: LanguageStore,
     private val history: HistoryStore,
     private val bookmarks: BookmarkStore,
+    private val batch: com.eid.wedjat.core.BatchOneSettings,
+    private val clipboard: com.eid.wedjat.engine.ClipboardGuard,
+    private val vaultLock: com.eid.wedjat.engine.VaultLock,
     private val scope: CoroutineScope,
 ) : BrowserActions {
 
@@ -106,6 +109,8 @@ class BrowserPresenter(
     private val vaultOffer = MutableStateFlow<com.eid.wedjat.engine.VaultAutofill.Offer?>(null)
     private val busy = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
+    private val vaultPrompt = MutableStateFlow(false)
+    private val lookalike = MutableStateFlow<com.eid.wedjat.ui.model.LookalikeUi?>(null)
     val notificationsAllowed = MutableStateFlow(Notifications.allowed(context))
 
     private data class Chrome(
@@ -404,10 +409,42 @@ class BrowserPresenter(
 
     override fun denyExtensionInstall() { extensionAnswer?.complete(false) }
 
+    private data class BatchOneUi(
+        val gestures: com.eid.wedjat.library.GestureBarConfig,
+        val containers: Boolean,
+        val clipboardSeconds: Int,
+        val typosquat: Boolean,
+        val vaultTimeout: Long,
+        val prompt: Boolean,
+        val lookalike: com.eid.wedjat.ui.model.LookalikeUi?,
+        val lockAvailable: Boolean,
+    )
+
+    private val batchUi = combine(
+        batch.gestures,
+        batch.containers,
+        batch.clipboardSeconds,
+        batch.typosquat,
+        combine(batch.vaultTimeout, vaultPrompt, lookalike) { timeout, prompt, look ->
+            Triple(timeout, prompt, look)
+        },
+    ) { gestures, containers, clipboardSeconds, typosquat, rest ->
+        BatchOneUi(
+            gestures = gestures,
+            containers = containers,
+            clipboardSeconds = clipboardSeconds,
+            typosquat = typosquat,
+            vaultTimeout = rest.first,
+            prompt = rest.second,
+            lookalike = rest.third,
+            lockAvailable = vaultLock.available(),
+        )
+    }
+
     val state: StateFlow<BrowserUiState> = combine(
         assembled,
         privacyUi,
-        combine(features, vaultUi) { f, v -> f to v },
+        combine(features, vaultUi, batchUi) { f, v, b -> Triple(f, v, b) },
         language.lang,
         libraryUi,
     ) { a, priv, both, lang, lib ->
@@ -444,6 +481,14 @@ class BrowserPresenter(
             readingList = both.first.pages,
             quotes = both.first.quotes,
             vault = both.second,
+            gestureBar = both.third.gestures,
+            containersEnabled = both.third.containers,
+            typosquatEnabled = both.third.typosquat,
+            clipboardSeconds = both.third.clipboardSeconds,
+            vaultTimeoutSeconds = both.third.vaultTimeout,
+            vaultLockAvailable = both.third.lockAvailable,
+            vaultLockPrompt = both.third.prompt,
+            lookalike = both.third.lookalike,
             lang = lang,
             sheet = sheet.value,
             busy = a.extras.busy,
@@ -470,7 +515,33 @@ class BrowserPresenter(
     override fun navigate(input: String) {
         val id = activeId ?: return
         // A custom search engine works without touching the tab manager.
-        tabs.navigate(id, SearchEngines.resolve(engines.selected(), input))
+        val url = SearchEngines.resolve(engines.selected(), input)
+        val found = if (batch.typosquat.value) {
+            com.eid.wedjat.library.Typosquat.check(com.eid.wedjat.library.UrlTools.host(url))
+        } else {
+            null
+        }
+        if (found != null) {
+            // Do not load it: ask first. The page the user meant is one tap away.
+            lookalike.value = com.eid.wedjat.ui.model.LookalikeUi(
+                host = found.host,
+                looksLike = found.looksLike,
+                pending = url,
+            )
+            return
+        }
+        tabs.navigate(id, url)
+    }
+
+    override fun continueToLookalike() {
+        val pending = lookalike.value ?: return
+        lookalike.value = null
+        val id = activeId ?: return
+        tabs.navigate(id, pending.pending)
+    }
+
+    override fun cancelLookalike() {
+        lookalike.value = null
     }
 
     override fun back() = activeId?.let { tabs.goBack(it) } ?: Unit
@@ -492,6 +563,14 @@ class BrowserPresenter(
      * step back through the page, and only then leave the app.
      */
     override fun handleBack(): Boolean {
+        if (vaultPrompt.value) {
+            vaultPrompt.value = false
+            return true
+        }
+        if (lookalike.value != null) {
+            lookalike.value = null
+            return true
+        }
         val now = state.value
         if (sheet.value != null) {
             sheet.value = null
@@ -538,9 +617,27 @@ class BrowserPresenter(
 
     override fun openDownloads() { screen.value = Screen.DOWNLOADS }
     override fun openVault() {
+        if (vaultLock.available() && vaultLock.locked()) {
+            vaultPrompt.value = true
+            return
+        }
+        openVaultNow()
+    }
+
+    private fun openVaultNow() {
         screen.value = Screen.VAULT
         vaultMessage.value = null
         scope.launch { vault.load() }
+    }
+
+    override fun unlockVault() {
+        vaultLock.markUnlocked()
+        vaultPrompt.value = false
+        openVaultNow()
+    }
+
+    override fun cancelVaultUnlock() {
+        vaultPrompt.value = false
     }
 
     override fun closeVault() {
@@ -695,8 +792,7 @@ class BrowserPresenter(
             message.value = "مفيش لينكات مفتوحة"
             return
         }
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Wedjat", urls.joinToString("\n")))
+        clipboard.copy("Wedjat", urls.joinToString("\n"))
         message.value = "نسخت ${urls.size} لينك"
     }
 
@@ -719,6 +815,53 @@ class BrowserPresenter(
     override fun clearHistory() = tabs.clearHistory()
 
     /* ------------------------------ privacy ------------------------------ */
+
+    /* ------------------------- first feature batch ------------------------- */
+
+    override fun runGesture(action: com.eid.wedjat.library.GestureAction) {
+        when (action) {
+            com.eid.wedjat.library.GestureAction.BACK -> back()
+            com.eid.wedjat.library.GestureAction.FORWARD -> forward()
+            com.eid.wedjat.library.GestureAction.RELOAD -> reload()
+            com.eid.wedjat.library.GestureAction.NEW_TAB -> newTab()
+            com.eid.wedjat.library.GestureAction.CLOSE_TAB -> activeId?.let { closeTab(it) }
+            com.eid.wedjat.library.GestureAction.TABS -> openTabs()
+            com.eid.wedjat.library.GestureAction.SEARCH -> openSearch()
+            com.eid.wedjat.library.GestureAction.SCROLL_TOP -> scrollPage(top = true)
+            com.eid.wedjat.library.GestureAction.SCROLL_BOTTOM -> scrollPage(top = false)
+        }
+    }
+
+    private fun scrollPage(top: Boolean) {
+        withActiveSession { session ->
+            val x = org.mozilla.geckoview.ScreenLength.zero()
+            val y = if (top) {
+                org.mozilla.geckoview.ScreenLength.zero()
+            } else {
+                org.mozilla.geckoview.ScreenLength.fromPixels(100_000.0)
+            }
+            runCatching { session.panZoomController.scrollTo(x, y) }
+        }
+    }
+
+    override fun setGestureBarEnabled(enabled: Boolean) = batch.setGestureBarEnabled(enabled)
+
+    override fun setGesture(
+        gesture: com.eid.wedjat.library.Gesture,
+        action: com.eid.wedjat.library.GestureAction,
+    ) = batch.setGesture(gesture, action)
+
+    override fun setContainersEnabled(enabled: Boolean) = batch.setContainers(enabled)
+
+    override fun setTyposquatEnabled(enabled: Boolean) = batch.setTyposquat(enabled)
+
+    override fun setClipboardSeconds(seconds: Int) = batch.setClipboardSeconds(seconds)
+
+    override fun setVaultTimeout(seconds: Long) {
+        batch.setVaultTimeout(seconds)
+        // A shorter timeout must take effect now, not after the next unlock.
+        vaultLock.relock()
+    }
 
     override fun setPrivacyFlag(flag: PrivacyFlag, value: Boolean) {
         when (flag) {

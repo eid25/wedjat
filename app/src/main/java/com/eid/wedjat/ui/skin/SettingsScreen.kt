@@ -246,6 +246,8 @@ internal fun SettingsScreen(
                 }
             }
 
+            BatchOneSettingsSection(state = state, actions = actions, palette = palette)
+
             SectionLabel("النسخة الاحتياطية", palette)
             BackupPanel(palette)
 
@@ -333,7 +335,7 @@ private fun PillSwitch(checked: Boolean, palette: WedjatColors, onChange: (Boole
 }
 
 @Composable
-private fun ToggleRow(
+internal fun ToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,

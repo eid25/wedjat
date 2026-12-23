@@ -55,6 +55,9 @@ class AppContainer(context: Context) {
     val boot: StateFlow<Boot> = _boot.asStateFlow()
 
     val settings = SettingsStore(appContext)
+
+    /** First feature batch: containers, gestures, vault lock, clipboard. Own prefs file. */
+    val batch = com.eid.wedjat.core.BatchOneSettings(appContext)
     val language = LanguageStore()
     val engine = EngineProvider(appContext) { settings.forceDark.value }
     val counter = AdBlockCounter(appContext)
@@ -75,7 +78,7 @@ class AppContainer(context: Context) {
     private val downloads = DownloadManager(appContext, scope, companion)
     val tabs = TabManager(
         appContext = appContext,
-        sessions = SessionFactory(engine),
+        sessions = SessionFactory(engine) { batch.containers.value },
         storage = engine.runtime.storageController,
         counter = counter,
         settings = settings,
@@ -88,6 +91,9 @@ class AppContainer(context: Context) {
 
     val vault = com.eid.wedjat.engine.PasswordVault(appContext)
     val vaultAutofill = com.eid.wedjat.engine.VaultAutofill(vault)
+    val vaultLock = com.eid.wedjat.engine.VaultLock(appContext, batch)
+    private val clipboardGuard =
+        com.eid.wedjat.engine.ClipboardGuard(appContext, scope) { batch.clipboardSeconds.value }
 
     private val library = ReadingLibrary(appContext)
     private val engines = EngineStore(appContext)
@@ -111,6 +117,9 @@ class AppContainer(context: Context) {
         engines = engines,
         vault = vault,
         vaultAutofill = vaultAutofill,
+        batch = batch,
+        clipboard = clipboardGuard,
+        vaultLock = vaultLock,
         language = language,
         history = history,
         bookmarks = bookmarks,

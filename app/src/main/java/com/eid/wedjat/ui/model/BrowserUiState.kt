@@ -1,6 +1,8 @@
 package com.eid.wedjat.ui.model
 
 import com.eid.wedjat.core.SearchEngine
+import com.eid.wedjat.library.ClipboardPolicy
+import com.eid.wedjat.library.GestureBarConfig
 import com.eid.wedjat.core.UiLang
 import com.eid.wedjat.engine.ReaderUi
 import com.eid.wedjat.engine.SavedPage
@@ -79,8 +81,24 @@ data class BrowserUiState(
     val vault: VaultUi = VaultUi(),
     val historyScreen: HistoryScreenUi = HistoryScreenUi(),
     val bookmarks: BookmarksUi = BookmarksUi(),
+    // First feature batch.
+    val gestureBar: GestureBarConfig = GestureBarConfig(),
+    val containersEnabled: Boolean = false,
+    val typosquatEnabled: Boolean = true,
+    val clipboardSeconds: Int = ClipboardPolicy.DEFAULT_SECONDS,
+    val vaultTimeoutSeconds: Long = 60L,
+    val vaultLockAvailable: Boolean = false,
+    val vaultLockPrompt: Boolean = false,
+    val lookalike: LookalikeUi? = null,
 ) {
     val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeTabId }
     val canGoBack: Boolean get() = activeTab?.canGoBack == true
     val canGoForward: Boolean get() = activeTab?.canGoForward == true
 }
+
+/** A site that looks like a trusted one, waiting for the user to say yes or no. */
+data class LookalikeUi(
+    val host: String,
+    val looksLike: String,
+    val pending: String,
+)
