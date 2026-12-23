@@ -30,6 +30,7 @@ data class HistoryUi(
     val url: String,
     val title: String,
     val visitedAt: Long,
+    val id: Long = 0L,
 )
 
 data class ExtensionUi(
@@ -42,7 +43,7 @@ data class ExtensionUi(
 
 enum class EngineStatus { STARTING, READY, FAILED }
 
-enum class Screen { BROWSER, SETTINGS, DOWNLOADS, PRIVACY, VAULT }
+enum class Screen { BROWSER, SETTINGS, DOWNLOADS, PRIVACY, VAULT, HISTORY, BOOKMARKS }
 
 /** The bottom sheet that is open, and which of its two lists it starts on. */
 data class SheetUi(val history: Boolean = false)
@@ -76,6 +77,8 @@ data class BrowserUiState(
     val lang: UiLang = UiLang.AR,
     val sheet: SheetUi? = null,
     val vault: VaultUi = VaultUi(),
+    val historyScreen: HistoryScreenUi = HistoryScreenUi(),
+    val bookmarks: BookmarksUi = BookmarksUi(),
 ) {
     val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeTabId }
     val canGoBack: Boolean get() = activeTab?.canGoBack == true

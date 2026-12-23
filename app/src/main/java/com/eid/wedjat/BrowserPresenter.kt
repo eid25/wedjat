@@ -20,6 +20,10 @@ import com.eid.wedjat.engine.ReadingLibrary
 import com.eid.wedjat.engine.SearchController
 import com.eid.wedjat.engine.SearchEngines
 import com.eid.wedjat.engine.TabManager
+import com.eid.wedjat.library.BookmarkStore
+import com.eid.wedjat.library.HistoryDays
+import com.eid.wedjat.library.HistoryStore
+import com.eid.wedjat.library.Suggestion
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.BrowserTab
 import com.eid.wedjat.ui.model.BrowserUiState
@@ -27,8 +31,14 @@ import com.eid.wedjat.ui.model.DownloadKind
 import com.eid.wedjat.ui.model.DownloadRow
 import com.eid.wedjat.ui.model.DownloadRowState
 import com.eid.wedjat.ui.model.DownloadUiState
+import com.eid.wedjat.ui.model.BookmarkFolderRow
+import com.eid.wedjat.ui.model.BookmarkRow
+import com.eid.wedjat.ui.model.BookmarksUi
 import com.eid.wedjat.ui.model.EngineStatus
 import com.eid.wedjat.ui.model.ExtensionUi
+import com.eid.wedjat.ui.model.HistoryDayUi
+import com.eid.wedjat.ui.model.HistoryRow
+import com.eid.wedjat.ui.model.HistoryScreenUi
 import com.eid.wedjat.ui.model.HistoryUi
 import com.eid.wedjat.ui.model.PrivacyFlag
 import com.eid.wedjat.ui.model.PrivacyUi
@@ -37,14 +47,18 @@ import com.eid.wedjat.ui.model.SiteRow
 import com.eid.wedjat.ui.model.TabGroupUi
 import com.eid.wedjat.ui.model.WeeklyUi
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.mozilla.geckoview.GeckoSession
+import java.time.ZoneId
 
 class BrowserPresenter(
     private val context: Context,
@@ -62,6 +76,8 @@ class BrowserPresenter(
     private val vault: com.eid.wedjat.engine.PasswordVault,
     private val vaultAutofill: com.eid.wedjat.engine.VaultAutofill,
     private val language: LanguageStore,
+    private val history: HistoryStore,
+    private val bookmarks: BookmarkStore,
     private val scope: CoroutineScope,
 ) : BrowserActions {
 
@@ -69,9 +85,18 @@ class BrowserPresenter(
     var onPickExtensionFile: (() -> Unit)? = null
     var onRequestVoice: (() -> Unit)? = null
     var onPickVaultFile: (() -> Unit)? = null
+    var onPickBookmarkFile: (() -> Unit)? = null
 
     private val screen = MutableStateFlow(Screen.BROWSER)
     private val sheet = MutableStateFlow<com.eid.wedjat.ui.model.SheetUi?>(null)
+    private val historyQuery = MutableStateFlow("")
+    private val historyUi = MutableStateFlow(HistoryScreenUi())
+    private val historyMessage = MutableStateFlow<String?>(null)
+    private val historyConfirmClear = MutableStateFlow(false)
+    private val bookmarkQuery = MutableStateFlow("")
+    private val bookmarkFolder = MutableStateFlow<Long?>(null)
+    private val bookmarksUi = MutableStateFlow(BookmarksUi())
+    private val bookmarkMessage = MutableStateFlow<String?>(null)
     private val vaultQuery = MutableStateFlow("")
     private val vaultMessage = MutableStateFlow<String?>(null)
     private val vaultOffer = MutableStateFlow<com.eid.wedjat.engine.VaultAutofill.Offer?>(null)
@@ -216,10 +241,10 @@ class BrowserPresenter(
         )
     }
 
-    private val tabMeta = combine(tabs.groups, tabs.history, tabs.closedCount) { groups, history, closed ->
+    private val tabMeta = combine(tabs.groups, tabs.recentHistory, tabs.closedCount) { groups, visits, closed ->
         Meta(
             groups = groups.map { TabGroupUi(it.id, it.name, it.colorIndex) },
-            history = history.map { HistoryUi(it.url, it.title, it.visitedAt) },
+            history = visits.map { HistoryUi(it.url, it.displayTitle, it.visitedAt, it.id) },
             closedCount = closed,
         )
     }
@@ -322,6 +347,24 @@ class BrowserPresenter(
         library.quotes,
     ) { r, s, pages, quotes -> Features(r, s, pages, quotes) }
 
+    private val libraryUi = combine(
+        historyUi,
+        historyMessage,
+        historyConfirmClear,
+        bookmarksUi,
+        bookmarkMessage,
+    ) { historyScreen, message, confirmClear, saved, savedMessage ->
+        LibraryUi(
+            history = historyScreen.copy(message = message, confirmingClearAll = confirmClear),
+            bookmarks = saved.copy(message = savedMessage),
+        )
+    }
+
+    private data class LibraryUi(
+        val history: HistoryScreenUi,
+        val bookmarks: BookmarksUi,
+    )
+
     private data class Assembled(
         val core: Core,
         val chrome: Chrome,
@@ -339,7 +382,8 @@ class BrowserPresenter(
         privacyUi,
         combine(features, vaultUi) { f, v -> f to v },
         language.lang,
-    ) { a, priv, both, lang ->
+        libraryUi,
+    ) { a, priv, both, lang, lib ->
         BrowserUiState(
             status = when (a.core.boot) {
                 Boot.Starting -> EngineStatus.STARTING
@@ -377,8 +421,14 @@ class BrowserPresenter(
             sheet = sheet.value,
             busy = a.extras.busy,
             message = a.extras.message,
+            historyScreen = lib.history.copy(lang = lang),
+            bookmarks = lib.bookmarks.copy(lang = lang),
         )
     }.stateIn(scope, SharingStarted.Eagerly, BrowserUiState())
+
+    init {
+        trackCurrentPage()
+    }
 
     private val activeId get() = tabs.activeId.value
 
@@ -440,6 +490,8 @@ class BrowserPresenter(
             Screen.DOWNLOADS -> closeDownloads()
             Screen.PRIVACY -> closePrivacy()
             Screen.VAULT -> closeVault()
+            Screen.HISTORY -> closeHistoryScreen()
+            Screen.BOOKMARKS -> closeBookmarks()
             Screen.BROWSER -> Unit
         }
         if (now.screen != Screen.BROWSER) return true
@@ -751,6 +803,7 @@ class BrowserPresenter(
     override fun searchQuery(text: String) = search.setQuery(text)
     override fun searchSubmit(text: String) = search.submit(text)
     override fun searchUseSuggestion(text: String) = search.useSuggestion(text)
+    override fun searchPick(suggestion: Suggestion) = search.pick(suggestion)
     override fun searchRemoveHistory(query: String) = search.removeHistory(query)
     override fun searchClearHistory() = search.clearHistory()
     override fun searchSelectEngine(id: String) = search.selectEngine(id)
@@ -820,6 +873,320 @@ class BrowserPresenter(
     fun bindVault() {
         vaultAutofill.onOffer = { offer -> vaultOffer.value = offer }
         vaultAutofill.onSaved = { text -> vaultMessage.value = text }
+    }
+
+    /* ------------------------------ history ------------------------------ */
+
+    override fun openHistoryScreen() {
+        screen.value = Screen.HISTORY
+        historyMessage.value = null
+        historyConfirmClear.value = false
+        refreshHistoryScreen()
+    }
+
+    override fun closeHistoryScreen() {
+        screen.value = Screen.BROWSER
+        historyMessage.value = null
+        historyConfirmClear.value = false
+    }
+
+    override fun historySearch(query: String) {
+        historyQuery.value = query
+        refreshHistoryScreen()
+    }
+
+    override fun historyOpen(url: String) {
+        closeHistoryScreen()
+        activeId?.let { tabs.navigate(it, url) }
+    }
+
+    override fun historyOpenInNewTab(url: String) {
+        tabs.newTab(url)
+    }
+
+    override fun historyDelete(id: Long) {
+        scope.launch {
+            withContext(Dispatchers.IO) { history.delete(id) }
+            tabs.reloadHistory()
+            historyMessage.value = "اتمسحت"
+            refreshHistoryScreen()
+        }
+    }
+
+    override fun historyDeleteDay(dayStart: Long) {
+        scope.launch {
+            val removed = withContext(Dispatchers.IO) { history.deleteDay(dayStart) }
+            tabs.reloadHistory()
+            historyMessage.value = "اتمسح $removed زيارة من اليوم ده"
+            refreshHistoryScreen()
+        }
+    }
+
+    override fun historyAskClearAll() {
+        historyConfirmClear.value = true
+        historyMessage.value = null
+    }
+
+    override fun historyCancelClearAll() {
+        historyConfirmClear.value = false
+    }
+
+    override fun historyClearAll() {
+        historyConfirmClear.value = false
+        scope.launch {
+            val removed = withContext(Dispatchers.IO) { history.clear() }
+            tabs.reloadHistory()
+            historyMessage.value = if (removed > 0) "السجل كله اتمسح ($removed زيارة)" else "السجل فاضي"
+            refreshHistoryScreen()
+        }
+    }
+
+    override fun historyClearMessage() {
+        historyMessage.value = null
+    }
+
+    /**
+     * The whole history, grouped by day, newest first. Read off the main thread:
+     * the store holds thousands of rows and the screen must not wait on it.
+     */
+    private fun refreshHistoryScreen() {
+        val query = historyQuery.value
+        val lang = language.lang.value
+        scope.launch {
+            val ui = withContext(Dispatchers.IO) {
+                val zone = ZoneId.systemDefault()
+                val now = System.currentTimeMillis()
+                val arabic = lang == UiLang.AR
+                val items = if (query.isBlank()) {
+                    history.recent(HISTORY_PAGE)
+                } else {
+                    history.search(query, HISTORY_PAGE)
+                }
+                val days = HistoryDays.group(items, zone).map { day ->
+                    HistoryDayUi(
+                        dayStart = day.dayStart,
+                        label = HistoryDays.label(day.dayStart, now, zone, arabic),
+                        rows = day.items.map { item ->
+                            HistoryRow(
+                                id = item.id,
+                                url = item.url,
+                                title = item.displayTitle,
+                                host = item.host,
+                                visitedAt = item.visitedAt,
+                                time = HistoryDays.timeLabel(item.visitedAt, zone, arabic),
+                                dayStart = day.dayStart,
+                            )
+                        },
+                    )
+                }
+                HistoryScreenUi(
+                    query = query,
+                    days = days,
+                    total = history.count(),
+                    shown = items.size,
+                    lang = lang,
+                )
+            }
+            historyUi.value = ui
+        }
+    }
+
+    /* ----------------------------- bookmarks ----------------------------- */
+
+    override fun openBookmarks() {
+        screen.value = Screen.BOOKMARKS
+        bookmarkMessage.value = null
+        refreshBookmarks()
+    }
+
+    override fun closeBookmarks() {
+        screen.value = Screen.BROWSER
+        bookmarkMessage.value = null
+    }
+
+    override fun bookmarkSearch(query: String) {
+        bookmarkQuery.value = query
+        refreshBookmarks()
+    }
+
+    override fun bookmarkSelectFolder(folderId: Long?) {
+        bookmarkFolder.value = folderId
+        refreshBookmarks()
+    }
+
+    override fun bookmarkOpen(url: String) {
+        closeBookmarks()
+        activeId?.let { tabs.navigate(it, url) }
+    }
+
+    override fun bookmarkOpenInNewTab(url: String) {
+        tabs.newTab(url)
+    }
+
+    override fun bookmarkToggleCurrent() {
+        val tab = activeTab()
+        val url = tab?.url.orEmpty()
+        if (url.isBlank()) {
+            bookmarkMessage.value = "افتح صفحة الأول"
+            return
+        }
+        scope.launch {
+            val added = withContext(Dispatchers.IO) { bookmarks.toggle(url, tab?.title.orEmpty()) }
+            bookmarkMessage.value = if (added) "اتحفظت في الإشارات" else "اتشالت من الإشارات"
+            refreshBookmarks()
+        }
+    }
+
+    override fun bookmarkAdd(url: String, title: String, folderId: Long?) {
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { bookmarks.add(url, title, folderId) }
+            bookmarkMessage.value = if (saved != null) "الإشارة اتحفظت" else "الرابط مش صالح"
+            refreshBookmarks()
+        }
+    }
+
+    override fun bookmarkUpdate(id: Long, title: String, url: String, folderId: Long?) {
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { bookmarks.update(id, title, url, folderId) }
+            bookmarkMessage.value = if (ok) "الإشارة اتعدلت" else "مش قادر أعدّل — الرابط غلط أو محفوظ قبل كده"
+            refreshBookmarks()
+        }
+    }
+
+    override fun bookmarkDelete(id: Long) {
+        scope.launch {
+            withContext(Dispatchers.IO) { bookmarks.remove(id) }
+            bookmarkMessage.value = "الإشارة اتمسحت"
+            refreshBookmarks()
+        }
+    }
+
+    override fun bookmarkCreateFolder(name: String) {
+        scope.launch {
+            val id = withContext(Dispatchers.IO) { bookmarks.createFolder(name) }
+            bookmarkMessage.value = if (id == null) "اسم المجلد فاضي" else "المجلد اتكوّن"
+            if (id != null) bookmarkFolder.value = id
+            refreshBookmarks()
+        }
+    }
+
+    override fun bookmarkRenameFolder(id: Long, name: String) {
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { bookmarks.renameFolder(id, name) }
+            bookmarkMessage.value = if (ok) "اسم المجلد اتغيّر" else "الاسم فاضي أو مستخدم قبل كده"
+            refreshBookmarks()
+        }
+    }
+
+    override fun bookmarkDeleteFolder(id: Long) {
+        scope.launch {
+            val moved = withContext(Dispatchers.IO) { bookmarks.deleteFolder(id) }
+            if (bookmarkFolder.value == id) bookmarkFolder.value = null
+            bookmarkMessage.value = when {
+                moved > 0 -> "المجلد اتمسح — $moved إشارة رجعت للكل"
+                else -> "المجلد اتمسح"
+            }
+            refreshBookmarks()
+        }
+    }
+
+    override fun bookmarksExport() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Wedjat bookmarks")
+            putExtra(Intent.EXTRA_TEXT, bookmarks.exportJson())
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(Intent.createChooser(intent, "تصدير الإشارات"))
+    }
+
+    override fun bookmarksImport() {
+        onPickBookmarkFile?.invoke()
+    }
+
+    override fun bookmarkClearMessage() {
+        bookmarkMessage.value = null
+    }
+
+    private fun refreshBookmarks() {
+        val query = bookmarkQuery.value
+        val folder = bookmarkFolder.value
+        val lang = language.lang.value
+        val tab = activeTab()
+        scope.launch {
+            val ui = withContext(Dispatchers.IO) {
+                val folders = bookmarks.folders().map { BookmarkFolderRow(it.folder.id, it.folder.name, it.count) }
+                val rows = bookmarks.bookmarks(query, folder).map { row ->
+                    BookmarkRow(
+                        id = row.id,
+                        url = row.url,
+                        title = row.displayTitle,
+                        host = row.host,
+                        folderId = row.folderId,
+                        folderName = folders.firstOrNull { it.id == row.folderId }?.name.orEmpty(),
+                    )
+                }
+                BookmarksUi(
+                    query = query,
+                    folders = folders,
+                    selectedFolderId = folder,
+                    rows = rows,
+                    total = bookmarks.bookmarks().size,
+                    currentUrl = tab?.url.orEmpty(),
+                    currentTitle = tab?.title.orEmpty(),
+                    currentIsBookmarked = bookmarks.isBookmarked(tab?.url.orEmpty()),
+                    lang = lang,
+                )
+            }
+            bookmarksUi.value = ui
+        }
+    }
+
+    /** Keeps the menu's star honest: the mark follows the page in the active tab. */
+    private fun trackCurrentPage() {
+        scope.launch {
+            combine(tabs.activeId, tabs.tabs) { id, list ->
+                list.firstOrNull { it.id == id }
+            }
+                .distinctUntilChanged()
+                .collect { tab ->
+                    val url = tab?.url.orEmpty()
+                    val marked = withContext(Dispatchers.IO) { bookmarks.isBookmarked(url) }
+                    bookmarksUi.value = bookmarksUi.value.copy(
+                        currentUrl = url,
+                        currentTitle = tab?.title.orEmpty(),
+                        currentIsBookmarked = marked,
+                    )
+                }
+        }
+    }
+
+    /** Reads a picked file and adds whatever bookmarks it holds. */
+    fun importBookmarksFrom(uri: String) {
+        scope.launch {
+            val text = runCatching {
+                context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
+                    input.readBytes().toString(Charsets.UTF_8)
+                }
+            }.getOrNull()
+            if (text.isNullOrBlank()) {
+                bookmarkMessage.value = "مش قادر أقرا الملف"
+                return@launch
+            }
+            val result = withContext(Dispatchers.IO) { bookmarks.importJson(text) }
+            bookmarkMessage.value = when {
+                result.bookmarksAdded > 0 || result.foldersAdded > 0 ->
+                    "اتضاف ${result.bookmarksAdded} إشارة و ${result.foldersAdded} مجلد"
+                result.bookmarksSkipped > 0 -> "الإشارات دي موجودة قبل كده"
+                else -> "الملف مش نسخة إشارات"
+            }
+            refreshBookmarks()
+        }
+    }
+
+    private companion object {
+        /** Rows the history screen asks for in one read. */
+        const val HISTORY_PAGE = 400
     }
 
     private fun run(label: String, block: suspend () -> Unit) {

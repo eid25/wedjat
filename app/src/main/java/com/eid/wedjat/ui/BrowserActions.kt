@@ -60,6 +60,39 @@ interface BrowserActions : DownloadsActions, ReaderActions, SearchActions {
     fun openUrlInNewTab(url: String)
     fun clearHistory()
 
+    /* ------------------------------ history ------------------------------ */
+
+    fun openHistoryScreen()
+    fun closeHistoryScreen()
+    fun historySearch(query: String)
+    fun historyOpen(url: String)
+    fun historyOpenInNewTab(url: String)
+    fun historyDelete(id: Long)
+    fun historyDeleteDay(dayStart: Long)
+    fun historyClearAll()
+    fun historyAskClearAll()
+    fun historyCancelClearAll()
+    fun historyClearMessage()
+
+    /* ----------------------------- bookmarks ----------------------------- */
+
+    fun openBookmarks()
+    fun closeBookmarks()
+    fun bookmarkSearch(query: String)
+    fun bookmarkSelectFolder(folderId: Long?)
+    fun bookmarkOpen(url: String)
+    fun bookmarkOpenInNewTab(url: String)
+    fun bookmarkToggleCurrent()
+    fun bookmarkAdd(url: String, title: String, folderId: Long?)
+    fun bookmarkUpdate(id: Long, title: String, url: String, folderId: Long?)
+    fun bookmarkDelete(id: Long)
+    fun bookmarkCreateFolder(name: String)
+    fun bookmarkRenameFolder(id: Long, name: String)
+    fun bookmarkDeleteFolder(id: Long)
+    fun bookmarksExport()
+    fun bookmarksImport()
+    fun bookmarkClearMessage()
+
     fun setPrivacyFlag(flag: PrivacyFlag, value: Boolean)
     fun allowCurrentSite()
     fun removeAllowedSite(host: String)

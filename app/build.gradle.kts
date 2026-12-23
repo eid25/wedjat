@@ -81,4 +81,6 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.coroutines.android)
     implementation(libs.mlkit.translate)
+
+    testImplementation(libs.junit)
 }

@@ -14,6 +14,8 @@ com.eid.wedjat
 ├── core/
 │   ├── SearchEngine.kt   The four engines and their query templates
 │   └── SettingsStore.kt  All persisted settings (SharedPreferences + StateFlows)
+├── library/              History, bookmarks, suggestions — plain Kotlin, no Android
+│                         imports, so it is covered by JVM unit tests (docs/library.md)
 ├── engine/               Everything that knows GeckoView
 │   ├── EngineProvider.kt     One GeckoRuntime, content-blocking + privacy settings
 │   ├── SessionFactory.kt     Creates sessions (contextId, JS, tracking protection)
@@ -69,6 +71,20 @@ converted, its strings are inline Arabic. When you touch a screen, move its stri
 3. Route to it in `WedjatSkin` (one `if`), and back through an action.
 4. Keep the visual language: `palette.ground` background, Almarai, radii 22/34,
    no dividers, separation by space and shadow.
+
+## Tests
+
+`com.eid.wedjat.library` has no Android imports on purpose: its rules (visit
+merging, search folding, day grouping, suggestion ranking, the bookmark backup
+format) run as ordinary JVM tests. Add a test beside the code you change:
+
+```
+./gradlew :app:testDebugUnitTest
+```
+
+`app/src/test/java/com/eid/wedjat/library/` also holds the in-memory DAOs the
+tests use; they follow the same contract as the SQLite ones in
+`engine/WedjatLibraryDb.kt`.
 
 ## Build
 

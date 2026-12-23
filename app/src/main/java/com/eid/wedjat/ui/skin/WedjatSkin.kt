@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eid.wedjat.library.SuggestionKind
 import com.eid.wedjat.ui.BrowserActions
 import com.eid.wedjat.ui.model.BrowserTab
 import com.eid.wedjat.ui.model.BrowserUiState
@@ -113,6 +114,14 @@ fun WedjatSkin(
                 onReset = { actions.resetPrivacyNumbers() },
                 onBack = { actions.closePrivacy() },
             )
+            return
+        }
+        Screen.HISTORY -> {
+            HistoryScreen(state = state, actions = actions, palette = palette, lang = state.lang)
+            return
+        }
+        Screen.BOOKMARKS -> {
+            BookmarksScreen(state = state, actions = actions, palette = palette, lang = state.lang)
             return
         }
         Screen.BROWSER -> Unit
@@ -265,7 +274,6 @@ private fun Capsule(
                 AddressField(
                     initial = state.activeTab?.url.orEmpty(),
                     palette = palette,
-                    suggestions = state.search.suggestions,
                     modifier = Modifier.weight(1f),
                     onQuery = { text -> actions.searchQuery(text) },
                     onPick = { text ->
@@ -297,7 +305,7 @@ private fun Capsule(
                 )
             }
 
-            MenuButton(palette = palette, actions = actions)
+            MenuButton(state = state, palette = palette, actions = actions)
         }
 
         if (mode == Mode.EDITING && state.search.suggestions.isNotEmpty()) {
@@ -312,21 +320,41 @@ private fun Capsule(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
-                                actions.navigate(suggestion)
+                                actions.searchPick(suggestion)
                                 actions.searchClearMessage()
                                 mode = Mode.COMPACT
                             }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = suggestion,
-                            color = palette.ink,
-                            fontFamily = Almarai,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(suggestionTint(suggestion.kind, palette)),
                         )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = suggestion.text,
+                                color = palette.ink,
+                                fontFamily = Almarai,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (suggestion.kind == SuggestionKind.BOOKMARK || suggestion.kind == SuggestionKind.HISTORY) {
+                                Text(
+                                    text = hostOf(suggestion.url),
+                                    color = palette.secondary,
+                                    fontFamily = Almarai,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(textDirection = TextDirection.Ltr),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -501,7 +529,7 @@ private fun CircleButton(
 }
 
 @Composable
-private fun MenuButton(palette: WedjatColors, actions: BrowserActions) {
+private fun MenuButton(state: BrowserUiState, palette: WedjatColors, actions: BrowserActions) {
     var open by remember { mutableStateOf(false) }
     Box {
         CircleButton(onClick = { open = true }, enabled = true, palette = palette) { tint ->
@@ -554,7 +582,26 @@ private fun MenuButton(palette: WedjatColors, actions: BrowserActions) {
                 text = { Text("السجل", fontFamily = Almarai) },
                 onClick = {
                     open = false
-                    actions.openHistory()
+                    actions.openHistoryScreen()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("الإشارات", fontFamily = Almarai) },
+                onClick = {
+                    open = false
+                    actions.openBookmarks()
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = if (state.bookmarks.currentIsBookmarked) "شيل الإشارة" else "أضف إشارة",
+                        fontFamily = Almarai,
+                    )
+                },
+                onClick = {
+                    open = false
+                    actions.bookmarkToggleCurrent()
                 },
             )
             DropdownMenuItem(
@@ -593,7 +640,6 @@ private fun MenuButton(palette: WedjatColors, actions: BrowserActions) {
 private fun AddressField(
     initial: String,
     palette: WedjatColors,
-    suggestions: List<String>,
     modifier: Modifier = Modifier,
     onQuery: (String) -> Unit,
     onPick: (String) -> Unit,
@@ -692,6 +738,14 @@ private fun TabsGlyph(tint: Color, size: androidx.compose.ui.unit.Dp = 15.dp) {
 }
 
 /* ------------------------------- helpers ------------------------------- */
+
+/** One dot per source: saved page, visit, search, or the address itself. */
+private fun suggestionTint(kind: SuggestionKind, palette: WedjatColors): Color = when (kind) {
+    SuggestionKind.BOOKMARK -> palette.gold
+    SuggestionKind.HISTORY -> palette.turquoise
+    SuggestionKind.SEARCH -> palette.lapiz
+    SuggestionKind.URL -> palette.ink
+}
 
 internal fun hostOf(url: String): String =
     url.substringAfter("://").substringBefore('/').ifBlank { url }

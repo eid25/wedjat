@@ -18,7 +18,12 @@ import com.eid.wedjat.engine.ReaderController
 import com.eid.wedjat.engine.ReadingLibrary
 import com.eid.wedjat.engine.SearchController
 import com.eid.wedjat.engine.SessionFactory
+import com.eid.wedjat.engine.SqliteBookmarkDao
+import com.eid.wedjat.engine.SqliteHistoryDao
 import com.eid.wedjat.engine.TabManager
+import com.eid.wedjat.engine.WedjatLibraryDb
+import com.eid.wedjat.library.BookmarkStore
+import com.eid.wedjat.library.HistoryStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,6 +64,14 @@ class AppContainer(context: Context) {
     /** The native side of the page-tools extension; needs the tab list to route ports. */
     val companion: CompanionBridge = CompanionBridge(engine) { tabs }
 
+    /**
+     * The browsing library: history and bookmarks in one SQLite file. Both stores
+     * are plain Kotlin over a DAO, so their rules are covered by unit tests.
+     */
+    private val libraryDb = WedjatLibraryDb(appContext)
+    val history = HistoryStore(SqliteHistoryDao(libraryDb))
+    val bookmarks = BookmarkStore(SqliteBookmarkDao(libraryDb))
+
     private val downloads = DownloadManager(appContext, scope, companion)
     val tabs = TabManager(
         appContext = appContext,
@@ -69,6 +82,7 @@ class AppContainer(context: Context) {
         downloads = downloads,
         notificationsAllowed = { Notifications.allowed(appContext) },
         privacy = privacy,
+        history = history,
         persistence = PrefsTabPersistence(appContext),
     )
 
@@ -78,7 +92,7 @@ class AppContainer(context: Context) {
     private val library = ReadingLibrary(appContext)
     private val engines = EngineStore(appContext)
     private val reader = ReaderController(appContext, tabs, companion, library, scope)
-    private val search = SearchController(tabs, library, engines, companion, scope) { url ->
+    private val search = SearchController(tabs, library, engines, companion, history, bookmarks, scope) { url ->
         tabs.activeId.value?.let { tabs.navigate(it, url) }
     }
 
@@ -98,6 +112,8 @@ class AppContainer(context: Context) {
         vault = vault,
         vaultAutofill = vaultAutofill,
         language = language,
+        history = history,
+        bookmarks = bookmarks,
         scope = scope,
     )
 

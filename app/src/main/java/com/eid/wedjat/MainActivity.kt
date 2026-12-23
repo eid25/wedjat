@@ -32,6 +32,11 @@ class MainActivity : ComponentActivity() {
             (application as WedjatApp).container.presenter.onNotificationPermissionResult(granted)
         }
 
+    private val pickBookmarks =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { (application as WedjatApp).container.presenter.importBookmarksFrom(it.toString()) }
+        }
+
     private val pickXpi =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let { (application as WedjatApp).container.presenter.installExtensionFromFile(it.toString()) }
@@ -56,6 +61,7 @@ class MainActivity : ComponentActivity() {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         container.presenter.onPickExtensionFile = { pickXpi.launch(arrayOf("*/*")) }
+        container.presenter.onPickBookmarkFile = { pickBookmarks.launch(arrayOf("application/json", "text/plain", "*/*")) }
         container.presenter.onRequestVoice = {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
