@@ -1,0 +1,91 @@
+name: release-signed
+
+# Builds a signed release APK from the four signing secrets. It never runs on a push
+# or a pull request: a signed build is a release, and a release is a decision.
+#
+# While the account is locked for billing, GitHub does not start any job here: the
+# run fails in a few seconds with no steps. Nothing in this file changes that.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Label for the artifact (for example 0.6.2)"
+        required: true
+        default: "dev"
+
+permissions:
+  contents: read
+
+jobs:
+  signed-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android SDK platform and build-tools
+        run: |
+          sdkmanager --install "platforms;android-37.2" "build-tools;36.0.0"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      # The keystore and its passwords exist only as secrets, and only for the length
+      # of this job: the files are written to the runner, used, and thrown away.
+      - name: Restore the signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          KEYSTORE_ALIAS: ${{ secrets.SIGNING_KEYSTORE_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "SIGNING_KEYSTORE_B64 is not set" >&2
+            exit 1
+          fi
+          mkdir -p keys
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > keys/wedjat-release.jks
+          {
+            echo "storeFile=keys/wedjat-release.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEYSTORE_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keys/keystore.properties
+          chmod 600 keys/keystore.properties keys/wedjat-release.jks
+
+      - name: Build the signed release APK
+        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Check the signature
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          ls -l "$APK"
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          "$apksigner" verify --print-certs "$APK"
+          sha256sum "$APK"
+
+      - name: Keep the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: wedjat-${{ inputs.version }}-signed
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      # The keystore is gone when the runner is: nothing to clean up here, and the
+      # files were never committed (keys/ is ignored by git).
+      - name: Drop the signing files
+        if: always()
+        run: rm -f keys/keystore.properties keys/wedjat-release.jks
