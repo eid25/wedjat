@@ -140,3 +140,5 @@ Needs JDK 17, Android SDK platform 37.2 and build-tools 36. See `docs/contributi
 `app/src/main/assets/extensions/ublock/LICENSE.txt`). خط Almarai بترخيص OFL
 (`app/src/main/assets/almarai-OFL.txt`). Mozilla Readability بترخيص Apache-2.0
 (`app/src/main/assets/extensions/wedjat-pages/READABILITY-LICENSE.txt`).
+
+هذا المشروع مرخّص تحت GPL-3.0، انظر LICENSE
